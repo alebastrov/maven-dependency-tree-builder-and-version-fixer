@@ -9,6 +9,13 @@ import java.io.BufferedReader;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.StringJoiner;
 
 public class Main {
 
@@ -24,30 +31,81 @@ public class Main {
 //            return;
 //        }
         process(new String[] { "/Users/mac/IdeaProjects/maven-dependency-tree-builder/src/main/java/oap/tools/maven/deptree/" +
-                "voodoo.1" });
+                "xenoss.filex.20230705.txt" });
+    }
+
+    public static Map<String, List<DependencyNode>> buildVersions(DependencyNode root) throws VisitException {
+        Map<String, List<DependencyNode>> versions = new HashMap<>();
+        Map<String, Set<String>> uniqVersions = new HashMap<>();
+        root.walkTree(node -> {
+            versions.compute( node.getGroupId() + ":" + node.getArtifactId(),
+                    (key, value) -> {
+                        if (value == null) value = new ArrayList<>();
+                        Set<String> uniq = uniqVersions.get( key);
+                        if (uniq == null) {
+                            uniq = new HashSet<>();
+                            uniqVersions.put(key, uniq);
+                        }
+                        if (uniq.add(node.getVersion())) value.add(node);
+                        return value;
+                    });
+        } );
+        return versions;
     }
 
     public static void process(String[] args) throws Exception {
-        String[] groupArtifactVersion = "oap:oap-ws-openapi-ws:18.13.0.14".split(":");
-        String groupId = groupArtifactVersion[0];
-        String artifactId = groupArtifactVersion[1];
-        String version = null;
-        if (groupArtifactVersion.length >= 3) {
-            version = groupArtifactVersion[2];
-        }
+//        String[] groupArtifactVersion = "oap:oap-ws-openapi-ws:18.13.0.14".split(":");
+//        String groupId = groupArtifactVersion[0];
+//        String artifactId = groupArtifactVersion[1];
+//        String version = null;
+//        if (groupArtifactVersion.length >= 3) {
+//            version = groupArtifactVersion[2];
+//        }
 
-        System.out.println("========================= looking for " + groupId + ":" + artifactId + ":" + version + " =========================");
+//        System.out.println("========================= looking for " + groupId + ":" + artifactId + ":" + version + " =========================");
         Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( args[0] ), "UTF-8"));
         Parser parser = new TextParser();
-        //look for 'oap-stdlib' particular jar among all jars to find where it is used
 
-        walkToParentAndVisit(parser.parseWithOneRoot(r), groupId, artifactId, version,
-                (node, root, actionType) -> {
-                    if (actionType != ActionType.MATCH) System.out.println(node.getArtifactCanonicalForm() +
-                            " ->  " + actionType + " -> " +
-                            root.getArtifactCanonicalForm());
-                }
-        );
+        System.out.println("========================= looking for duplicates =========================");
+        DependencyNode root = parser.parseWithOneRoot(r);
+        Map<String, List<DependencyNode>> versions = buildVersions(root);
+        versions.forEach((key, value) -> {
+            if (value.size() > 1) {
+                //there are different versions for lib
+                Set<String> depVersions = new HashSet<>();
+                value.forEach( n -> depVersions.add( n.getVersion() ));
+                System.out.println("Dependency '" + key + "' has many versions:\n" +
+                        depVersions);
+                //list from where: take a node and climb up to root and print
+                value.forEach( n -> {
+                    try {
+                        walkToParentAndVisit(root, n.getGroupId(), n.getArtifactId(), n.getVersion(),
+                            (node, rootNode, actionType) -> {
+                                StringBuilder explanation = new StringBuilder("\t"+node.getVersion());
+                                if (actionType == ActionType.VERSION_DIFFERS) {
+                                    DependencyNode currentNode = node;
+                                    while (currentNode != rootNode ) {
+                                        currentNode = currentNode.getParent();
+                                        explanation.append(" -> " + currentNode.getGroupId()+":"+currentNode.getArtifactId()+":"+currentNode.getVersion());
+                                    }
+                                    System.out.println(explanation);
+                                }
+                            }
+                        );
+                    } catch (VisitException e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+
+            }
+        });
+//        walkToParentAndVisit(root, groupId, artifactId, version,
+//                (node, rootNode, actionType) -> {
+//                    if (actionType != ActionType.MATCH) System.out.println(node.getArtifactCanonicalForm() +
+//                            " ->  " + actionType + " -> " +
+//                            rootNode.getArtifactCanonicalForm());
+//                }
+//        );
         System.out.println("========================= done =========================");
     }
 
