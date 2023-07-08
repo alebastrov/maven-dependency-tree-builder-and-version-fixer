@@ -20,9 +20,39 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 //mvn help:effective-pom -Dverbose
-public class EffectivePomProcessor {
 
-    public static void processEffectivePom(String[] args) throws Exception {
+
+/**
+ * <!-- Effective POM for project 'oap:oap-ws-account:jar:18.13.0.33'          -->
+ *         or might be splitted to several rows like below
+ * <!-- Effective POM for project                                              -->
+ * <!-- 'oap:oap-storage-dynamo-client:jar:18.10.2.13'                         -->
+ * <properties>
+ *   ...
+ *   <oap-ws.project.version>18.13.0.33</oap-ws.project.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 74 -->
+ *   <oap.deps.oap.version>18.11.5.23</oap.deps.oap.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 75 -->
+ *   <oap.deps.mail.version>18.6.1.9</oap.deps.mail.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 77 -->
+ *   <oap.deps.storage.version>18.10.2.13</oap.deps.storage.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 78 -->
+ * </properties>
+ *   <dependencies>
+ *       <dependency>
+ *         <groupId>oap</groupId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 63 -->
+ *         <artifactId>oap-mail</artifactId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 64 -->
+ *         <version>18.6.1.9</version>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 65 -->
+ *       </dependency>
+ *       <dependency>
+ *         <groupId>oap</groupId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 68 -->
+ *         <artifactId>oap-storage</artifactId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 69 -->
+ *         <version>18.10.2.13</version>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 70 -->
+ *       </dependency>
+ *   </dependencies>
+ */
+public class EffectivePomProcessor {
+    private static Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++\\d++\\s+-->");
+    private boolean effectivePomForProject = false;
+    private StringBuilder effectivePomForProjectLines = new StringBuilder();
+
+    public void processEffectivePom(String[] args) throws Exception {
         System.out.println("========================= processing effective pom =========================");
         Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( args[0] ), "UTF-8"));
         final BufferedReader br;
@@ -39,29 +69,7 @@ public class EffectivePomProcessor {
         String moduleName = "";
         List<EffectivePomProperty> propertiesLines = new ArrayList<>();
         List<String> dependenciesLines = new ArrayList<>();
-//<!-- Effective POM for project 'oap:oap-ws-account:jar:18.13.0.33'          -->
-//        or might be splitted to several rows like below
-//<!-- Effective POM for project                                              -->
-//<!-- 'oap:oap-storage-dynamo-client:jar:18.10.2.13'                         -->
-//<properties>
-//  ...
-//  <oap-ws.project.version>18.13.0.33</oap-ws.project.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 74 -->
-//  <oap.deps.oap.version>18.11.5.23</oap.deps.oap.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 75 -->
-//  <oap.deps.mail.version>18.6.1.9</oap.deps.mail.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 77 -->
-//  <oap.deps.storage.version>18.10.2.13</oap.deps.storage.version>  <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 78 -->
-//</properties>
-//  <dependencies>
-//      <dependency>
-//        <groupId>oap</groupId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 63 -->
-//        <artifactId>oap-mail</artifactId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 64 -->
-//        <version>18.6.1.9</version>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 65 -->
-//      </dependency>
-//      <dependency>
-//        <groupId>oap</groupId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 68 -->
-//        <artifactId>oap-storage</artifactId>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 69 -->
-//        <version>18.10.2.13</version>  <!-- oap:oap-ws-account:${oap-ws.project.version}, line 70 -->
-//      </dependency>
-//  </dependencies>
+
         AtomicBoolean endMarkerReached = new AtomicBoolean();
         while((line = br.readLine()) != null) {
             //<!-- Effective POM for project 'oap:oap-ws-account:jar:18.13.0.33'          -->
@@ -178,7 +186,6 @@ public class EffectivePomProcessor {
         return node.getGroupId()+":"+node.getArtifactId()+":"+node.getVersion();
     }
 
-    private static Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++\\d++\\s+-->");
     /** representation of line:
      * <oap.deps.httpcomponents.version>4.4.16</oap.deps.httpcomponents.version>
      * <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 84 -->
@@ -229,10 +236,7 @@ public class EffectivePomProcessor {
         }
         return new DependencyNode(groupId.value, artifactId.value, "jar", null, version.value, null, null, false);
     }
-
-    private static boolean effectivePomForProject = false;
-    private static StringBuilder effectivePomForProjectLines = new StringBuilder();
-    private static String getModuleName(String line, String moduleName, AtomicBoolean endMarkerReached) {
+    private String getModuleName(String line, String moduleName, AtomicBoolean endMarkerReached) {
         if (line.contains("Effective POM for project")) {
             line = line.replace("<!-- Effective POM for project ", "<!-- ").trim();
             effectivePomForProject = true;
