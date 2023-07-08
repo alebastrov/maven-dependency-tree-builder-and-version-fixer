@@ -30,7 +30,7 @@ public abstract class AbstractParser implements Parser {
      * @param artifact
      * @return an instance of {@link DependencyNode} representing the artifact.
      */
-    protected DependencyNode parseArtifactString(final String artifact) {
+    public static DependencyNode parseArtifactString(final String artifact) {
         final List<String> tokens = new ArrayList<>(7);
         int tokenStart = 0;
         boolean tokenStarted = false;

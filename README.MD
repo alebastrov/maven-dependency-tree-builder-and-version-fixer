@@ -21,3 +21,24 @@ In order to get rid of hard-debugging errors in application we should use SAME v
 ##how to get started
 - run 'mvn dependency:tree > output.file' on top of project (root pom.xml)
 - provide path of 'output.file' in Main.java and run it
+
+## mvn dependency:resolve
+[INFO] The following files have been resolved:
+[INFO]    org.slf4j:slf4j-api:jar:1.7.36:test
+[INFO]    org.assertj:assertj-core:jar:3.23.1:test
+[INFO]    oap:oap-root-a:jar:1.0.0.15:compile
+[INFO]    org.webjars:jquery:jar:3.6.1:test
+[INFO]    net.bytebuddy:byte-buddy:jar:1.12.10:test
+[INFO]    org.testng:testng:jar:7.7.1:test
+[INFO]    oap:oap-child-b:jar:1.0.0.6:compile
+[INFO]    com.beust:jcommander:jar:1.82:test
+
+## mvn help:effective-pom -Dverbose
+generates effective pom with all variables resolved, like
+~~~
+<dependency>
+  <groupId>org.codehaus.plexus</groupId>
+  <artifactId>plexus-utils</artifactId>
+  <version>3.4.1</version>
+</dependency>
+~~~
