@@ -15,8 +15,11 @@
  */
 package oap.tools.maven.deptree.core;
 
+import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+
 import java.io.Serializable;
 import java.util.LinkedList;
+import java.util.List;
 
 
 /**
@@ -69,6 +72,34 @@ public class DependencyNode implements Serializable {
         this.scope = scope;
         this.description = description;
         this.omitted = omitted;
+    }
+
+    /**
+     * This method takes given several lines containing dependency like below and produces DependencyNode
+     *  <dependency>
+     *         <groupId>oap</groupId>  <!-- oap:oap-storage-dynamo-client:${oap-storage.project.version}, line 95 -->
+     *         <artifactId>oap-stdlib</artifactId>  <!-- oap:oap-storage-dynamo-client:${oap-storage.project.version}, line 96 -->
+     *         <version>18.11.5.23</version>  <!-- oap:oap-storage-dynamo-client:${oap-storage.project.version}, line 97 -->
+     *  </dependency>
+     *
+     *  Note: it ignores all additional properties like exclusions, scope, etc
+     * @param depLines
+     * @return
+     */
+    public static DependencyNode parseDependency(List<String> depLines) {
+        EffectivePomProperty groupId = null, artifactId = null, version = null;
+        for( String line : depLines) {
+            if(line.contains("<groupId>")) {
+                groupId = new EffectivePomProperty(line);
+            }
+            if(line.contains("<artifactId>")) {
+                artifactId = new EffectivePomProperty(line);
+            }
+            if(line.contains("<version>")) {
+                version = new EffectivePomProperty(line);
+            }
+        }
+        return new DependencyNode(groupId.getValue(), artifactId.getValue(), "jar", null, version.getValue(), null, null, false);
     }
 
     public String getGroupId() {

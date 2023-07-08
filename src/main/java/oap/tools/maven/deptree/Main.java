@@ -2,6 +2,14 @@ package oap.tools.maven.deptree;
 
 
 import oap.tools.maven.deptree.processors.EffectivePomProcessor;
+import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+import oap.tools.maven.deptree.processors.helpers.SimpleDependencyNode;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public class Main {
 
@@ -17,9 +25,19 @@ public class Main {
 //            return;
 //        }
 
+        Set<String> groupsToBuildTree = new HashSet<>();
+        groupsToBuildTree.add("oap");
+        EffectivePomProcessor processor = new EffectivePomProcessor(groupsToBuildTree);
 
-          new EffectivePomProcessor().processEffectivePom( "/Users/mac/IdeaProjects/oap-ws/oap-ws.effective.pom.txt" );
+        Map<String, List<EffectivePomProperty>> properties = processor.processEffectivePom( "/Users/mac/IdeaProjects/oap-ws/oap-ws.effective.pom.txt" );
 
+        System.out.println("========================= processing effective pom =========================");
+        Map<String, SimpleDependencyNode> tree = processor.prepareResultingTree(new HashMap<>());
+        tree.forEach( (k, v) -> {
+            System.out.println("********* " + k);
+            System.out.println(v.toStringWithChildren(0) + "\n\n");
+        });
+        System.out.println("========================= done =========================");
     }
 
 }

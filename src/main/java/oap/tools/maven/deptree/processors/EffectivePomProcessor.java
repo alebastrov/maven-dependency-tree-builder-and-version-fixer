@@ -3,6 +3,8 @@ package oap.tools.maven.deptree.processors;
 
 import oap.tools.maven.deptree.core.AbstractParser;
 import oap.tools.maven.deptree.core.DependencyNode;
+import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+import oap.tools.maven.deptree.processors.helpers.SimpleDependencyNode;
 
 import java.io.BufferedReader;
 import java.io.FileInputStream;
@@ -16,8 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 //mvn help:effective-pom -Dverbose
 
@@ -48,16 +48,30 @@ import java.util.regex.Pattern;
  *   </dependencies>
  */
 public class EffectivePomProcessor {
-    private static Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++\\d++\\s+-->");
+
     private boolean effectivePomForProject = false;
     private StringBuilder effectivePomForProjectLines = new StringBuilder();
-    private Map<String, List<EffectivePomProperty>> properties = new LinkedHashMap<>();
     private Map<String, List<String>> dependencies = new LinkedHashMap<>();
     private Map<String, List<DependencyNode>> finalDependencies = new LinkedHashMap<>();
-    private Map<String, SimpleDependencyNode> childrenTree = new HashMap<>();
 
-    public void processEffectivePom(String fileName) throws Exception {
-        System.out.println("========================= processing effective pom =========================");
+    private Set<String> groupsToBuildTree = new HashSet<>();
+
+    public EffectivePomProcessor(Set<String> groupsToBuildTree) {
+        this.groupsToBuildTree.addAll(groupsToBuildTree);
+    }
+
+    private void clear() {
+        effectivePomForProjectLines.setLength(0);
+    }
+
+    /**
+     * it takes an effective pom, processes it and returns resolved properties as one of result.
+     * @param fileName
+     * @return
+     * @throws Exception
+     */
+    public Map<String, List<EffectivePomProperty>> processEffectivePom(String fileName) throws Exception {
+        Map<String, List<EffectivePomProperty>> result = new LinkedHashMap<>();
         Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( fileName ), "UTF-8"));
         final BufferedReader br;
         if(r instanceof BufferedReader) {
@@ -90,7 +104,7 @@ public class EffectivePomProcessor {
             }
             if (line.contains("</properties>")) {
                 propertiesReading = false;
-                properties.put(moduleName, propertiesLines);
+                result.put(moduleName, propertiesLines);
                 continue;
             }
             if (propertiesReading) {
@@ -110,15 +124,14 @@ public class EffectivePomProcessor {
                 dependenciesLines.add(line);
             }
         }
-
-        //preprocess dependencies - split to single dependency lines
+//preprocess dependencies - split to single dependency lines
         dependencies.forEach((key, values) -> {
             List<String> singleDep = new ArrayList<>();
             List<DependencyNode> deps = new ArrayList<>();
             values.forEach( row -> {
                 if(row.contains("<dependency>")) return;
                 if(row.contains("</dependency>")) {
-                    DependencyNode node = parseDependency(singleDep);
+                    DependencyNode node = DependencyNode.parseDependency(singleDep);
                     deps.add(node);
                     singleDep.clear();
                 }
@@ -126,119 +139,34 @@ public class EffectivePomProcessor {
             });
             finalDependencies.put(key, deps);
         });
-        Set<String> groupsToBuildTree = new HashSet<>();
-        groupsToBuildTree.add("oap");
+        return result;
+    }
 
-
+    public Map<String, SimpleDependencyNode> prepareResultingTree(Map<String, SimpleDependencyNode> toFill) {
+        Map<String, SimpleDependencyNode> result = new HashMap<>();
+        if(toFill != null) result.putAll(toFill);
         finalDependencies.forEach( (module, deps) -> {
             SimpleDependencyNode moduleNode = new SimpleDependencyNode(AbstractParser.parseArtifactString(module));
             deps.forEach( dep -> {
                 if (groupsToBuildTree.contains(dep.getGroupId())) {
-                    var node = childrenTree.get(moduleNode.toString());
+                    var node = result.get(moduleNode.toString());
                     if (node == null) {
                         node = moduleNode;
-                        childrenTree.put(moduleNode.toString(), moduleNode);
+                        result.put(moduleNode.toString(), moduleNode);
                     }
-                    var depNode = childrenTree.get(simpleRepresentation(dep));
+                    var depNode = result.get(dep.simpleRepresentation());
                     if (depNode == null) {
                         depNode = new SimpleDependencyNode(dep);
-                        childrenTree.put(depNode.toString(), depNode);
+                        result.put(depNode.toString(), depNode);
                     }
                     //if parent differs from current parent
                     node.addChild(depNode);
                 }
             });
         });
-        childrenTree.forEach( (k, v) -> {
-            System.out.println("********* " + k);
-            System.out.println(v.toStringWithChildren(0) + "\n\n");
-        });
-        System.out.println("========================= done =========================");
+        return result;
     }
 
-    private static class SimpleDependencyNode {
-        String groupId;
-        String artifactId;
-        String version;
-        List<SimpleDependencyNode> children = new ArrayList<>();
-
-        public SimpleDependencyNode(DependencyNode node) {
-            groupId = node.getGroupId();
-            artifactId = node.getArtifactId();
-            version = node.getVersion();
-        }
-
-        @Override
-        public String toString() {
-            return groupId+":"+artifactId+":"+version;
-        }
-        private void addChild(SimpleDependencyNode node) {
-            children.add(node);
-        }
-
-        public String toStringWithChildren(int depth) {
-            StringBuilder nodes = new StringBuilder();
-            children.forEach( node -> {
-                nodes.append("\t".repeat(depth + 1)).append(node.toStringWithChildren(depth + 1));
-            });
-            return "\t".repeat(depth) + toString() + "\n" + nodes;
-        }
-    }
-
-    private static String simpleRepresentation(DependencyNode node) {
-        return node.simpleRepresentation();
-    }
-
-    /** representation of line:
-     * <oap.deps.httpcomponents.version>4.4.16</oap.deps.httpcomponents.version>
-     * <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 84 -->
-     */
-    private static class EffectivePomProperty {
-        //line
-        String line;
-        //oap.deps.httpcomponents.version
-        String name;
-        //4.4.16
-        String value;
-        //oap:oap-ws-parent
-        String dependencyGroupAndArtifact;
-        //${oap-ws.project.version}
-        String dependencyVariable;
-
-        public EffectivePomProperty(String line) {
-            this.line = line;
-            Matcher matcher = effectivePomPropertyPattern.matcher(line);
-            if(!matcher.find()) {
-                throw new IllegalArgumentException("Line cannot be parsed:" + line);
-            }
-            name = matcher.group(1);
-            value = matcher.group(2);
-            String[] group = matcher.group(3).split(":");
-            dependencyGroupAndArtifact = group[0]+":"+group[1];
-            dependencyVariable = group[2];
-        }
-        @Override
-        public String toString() {
-            //canonical representation;
-            return line;
-        }
-    }
-
-    private static DependencyNode parseDependency(List<String> depLines) {
-        EffectivePomProperty groupId = null, artifactId = null, version = null;
-        for( String line : depLines) {
-            if(line.contains("<groupId>")) {
-                groupId = new EffectivePomProperty(line);
-            }
-            if(line.contains("<artifactId>")) {
-                artifactId = new EffectivePomProperty(line);
-            }
-            if(line.contains("<version>")) {
-                version = new EffectivePomProperty(line);
-            }
-        }
-        return new DependencyNode(groupId.value, artifactId.value, "jar", null, version.value, null, null, false);
-    }
     private String getModuleName(String line, String moduleName, AtomicBoolean endMarkerReached) {
         if (line.contains("Effective POM for project")) {
             line = line.replace("<!-- Effective POM for project ", "<!-- ").trim();
