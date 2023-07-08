@@ -18,7 +18,7 @@ public class Main {
 //        }
 
 
-          new EffectivePomProcessor().processEffectivePom(new String[] { "/Users/mac/IdeaProjects/oap-ws/oap-ws.effective.pom.txt" });
+          new EffectivePomProcessor().processEffectivePom( "/Users/mac/IdeaProjects/oap-ws/oap-ws.effective.pom.txt" );
 
     }
 

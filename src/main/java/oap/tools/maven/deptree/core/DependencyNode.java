@@ -293,4 +293,8 @@ public class DependencyNode implements Serializable {
         });
         if(exceptions[0] != null) throw exceptions[0];
     }
+
+    public String simpleRepresentation() {
+        return getGroupId()+":"+getArtifactId()+":"+getVersion();
+    }
 }

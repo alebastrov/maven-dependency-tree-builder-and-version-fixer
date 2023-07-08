@@ -51,10 +51,14 @@ public class EffectivePomProcessor {
     private static Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++\\d++\\s+-->");
     private boolean effectivePomForProject = false;
     private StringBuilder effectivePomForProjectLines = new StringBuilder();
+    private Map<String, List<EffectivePomProperty>> properties = new LinkedHashMap<>();
+    private Map<String, List<String>> dependencies = new LinkedHashMap<>();
+    private Map<String, List<DependencyNode>> finalDependencies = new LinkedHashMap<>();
+    private Map<String, SimpleDependencyNode> childrenTree = new HashMap<>();
 
-    public void processEffectivePom(String[] args) throws Exception {
+    public void processEffectivePom(String fileName) throws Exception {
         System.out.println("========================= processing effective pom =========================");
-        Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( args[0] ), "UTF-8"));
+        Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( fileName ), "UTF-8"));
         final BufferedReader br;
         if(r instanceof BufferedReader) {
             br = (BufferedReader) r;
@@ -62,8 +66,7 @@ public class EffectivePomProcessor {
             br = new BufferedReader(r);
         }
         String line;
-        Map<String, List<EffectivePomProperty>> properties = new LinkedHashMap<>();
-        Map<String, List<String>> dependencies = new LinkedHashMap<>();
+
         boolean propertiesReading = false;
         boolean dependenciesReading = false;
         String moduleName = "";
@@ -107,7 +110,7 @@ public class EffectivePomProcessor {
                 dependenciesLines.add(line);
             }
         }
-        Map<String, List<DependencyNode>> finalDependencies = new LinkedHashMap<>();
+
         //preprocess dependencies - split to single dependency lines
         dependencies.forEach((key, values) -> {
             List<String> singleDep = new ArrayList<>();
@@ -125,7 +128,7 @@ public class EffectivePomProcessor {
         });
         Set<String> groupsToBuildTree = new HashSet<>();
         groupsToBuildTree.add("oap");
-        Map<String, SimpleDependencyNode> childrenTree = new HashMap<>();
+
 
         finalDependencies.forEach( (module, deps) -> {
             SimpleDependencyNode moduleNode = new SimpleDependencyNode(AbstractParser.parseArtifactString(module));
@@ -183,7 +186,7 @@ public class EffectivePomProcessor {
     }
 
     private static String simpleRepresentation(DependencyNode node) {
-        return node.getGroupId()+":"+node.getArtifactId()+":"+node.getVersion();
+        return node.simpleRepresentation();
     }
 
     /** representation of line:
