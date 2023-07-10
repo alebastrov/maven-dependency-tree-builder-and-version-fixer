@@ -2,16 +2,16 @@ package oap.tools.maven.deptree.processors.helpers;
 
 import oap.tools.maven.deptree.processors.EffectivePomProcessor;
 
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * representation of line:
- * <oap.deps.httpcomponents.version>4.4.16</oap.deps.httpcomponents.version>
- * <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 84 -->
+ * <oap.deps.httpcomponents.version>4.4.16</oap.deps.httpcomponents.version> <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 84 -->
  */
 public class EffectivePomProperty {
-    private static Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++\\d++\\s+-->");
+    private static Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++(\\d++)\\s+-->");
 
     //line
     String line;
@@ -23,6 +23,10 @@ public class EffectivePomProperty {
     String dependencyGroupAndArtifact;
     //${oap-ws.project.version}
     String dependencyVariable;
+    /**
+     * reference to line in main pom
+     */
+    int lineNumber;
 
     public EffectivePomProperty(String line) {
         this.line = line;
@@ -35,6 +39,7 @@ public class EffectivePomProperty {
         String[] group = matcher.group(3).split(":");
         dependencyGroupAndArtifact = group[0] + ":" + group[1];
         dependencyVariable = group[2];
+        lineNumber = Integer.parseInt( matcher.group(4) );
     }
 
     @Override

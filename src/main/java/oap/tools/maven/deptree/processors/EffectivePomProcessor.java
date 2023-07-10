@@ -20,8 +20,6 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 //mvn help:effective-pom -Dverbose
-
-
 /**
  * <!-- Effective POM for project 'oap:oap-ws-account:jar:18.13.0.33'          -->
  *         or might be splitted to several rows like below
@@ -62,6 +60,7 @@ public class EffectivePomProcessor {
 
     private void clear() {
         effectivePomForProjectLines.setLength(0);
+        finalDependencies.clear();
     }
 
     /**
@@ -71,6 +70,7 @@ public class EffectivePomProcessor {
      * @throws Exception
      */
     public Map<String, List<EffectivePomProperty>> processEffectivePom(String fileName) throws Exception {
+        clear();
         Map<String, List<EffectivePomProperty>> result = new LinkedHashMap<>();
         Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( fileName ), "UTF-8"));
         final BufferedReader br;

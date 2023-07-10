@@ -19,10 +19,10 @@ import java.util.Set;
 //mvn dependency:tree
 public class DependencyProcessor {
     public static void main(String[] args) throws Exception {
-        process(new String[] { "/Users/mac/IdeaProjects/oap-ws/oap-ws.effective.pom.txt" });
+        process( "/Users/mac/IdeaProjects/oap-ws/oap-ws.effective.pom.txt" );
     }
 
-    public static void process(String[] args) throws Exception {
+    public static void process(String fileName) throws Exception {
 //        String[] groupArtifactVersion = "oap:oap-ws-openapi-ws:18.13.0.14".split(":");
 //        String groupId = groupArtifactVersion[0];
 //        String artifactId = groupArtifactVersion[1];
@@ -32,7 +32,7 @@ public class DependencyProcessor {
 //        }
 
 //        System.out.println("========================= looking for " + groupId + ":" + artifactId + ":" + version + " =========================");
-        Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( args[0] ), "UTF-8"));
+        Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( fileName ), "UTF-8"));
         Parser parser = new TextParser();
 
         System.out.println("========================= looking for duplicates =========================");
