@@ -52,6 +52,8 @@ public class DependencyNode implements Serializable {
 
     private DependencyNode parent;
 
+    private String commentLineForVersion;
+
     private final LinkedList<DependencyNode> childNodes = new LinkedList<>();
 
     public DependencyNode(
@@ -99,7 +101,9 @@ public class DependencyNode implements Serializable {
                 version = new EffectivePomProperty(line);
             }
         }
-        return new DependencyNode(groupId.getValue(), artifactId.getValue(), "jar", null, version.getValue(), null, null, false);
+        DependencyNode node = new DependencyNode(groupId.getValue(), artifactId.getValue(), "jar", null, version.getValue(), null, null, false);
+        if (version.getLine().length() > 0) node.setCommentLineForVersion(version.getCommentTag() + ", line " + version.getLineNumber());
+        return node;
     }
 
     public String getGroupId() {
@@ -323,6 +327,14 @@ public class DependencyNode implements Serializable {
             }
         });
         if(exceptions[0] != null) throw exceptions[0];
+    }
+
+    public String getCommentLineForVersion() {
+        return commentLineForVersion;
+    }
+
+    public void setCommentLineForVersion(String commentLineForVersion) {
+        this.commentLineForVersion = commentLineForVersion;
     }
 
     public String simpleRepresentation() {

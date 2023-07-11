@@ -8,6 +8,7 @@ import oap.tools.maven.deptree.processors.helpers.SimpleDependencyNode;
 
 import java.io.BufferedReader;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.util.ArrayList;
@@ -53,6 +54,7 @@ public class EffectivePomProcessor {
     private Map<String, List<DependencyNode>> finalDependencies = new LinkedHashMap<>();
 
     private Set<String> groupsToBuildTree = new HashSet<>();
+    private boolean useUsualPom;
 
     public EffectivePomProcessor(Set<String> groupsToBuildTree) {
         this.groupsToBuildTree.addAll(groupsToBuildTree);
@@ -69,59 +71,54 @@ public class EffectivePomProcessor {
      * @return
      * @throws Exception
      */
-    public Map<String, List<EffectivePomProperty>> processEffectivePom(String fileName) throws Exception {
+    public Map<String, List<EffectivePomProperty>> processEffectivePom(String fileName) throws IOException {
         clear();
         Map<String, List<EffectivePomProperty>> result = new LinkedHashMap<>();
-        Reader r = new BufferedReader(new InputStreamReader(new FileInputStream( fileName ), "UTF-8"));
-        final BufferedReader br;
-        if(r instanceof BufferedReader) {
-            br = (BufferedReader) r;
-        } else {
-            br = new BufferedReader(r);
-        }
-        String line;
+        try(BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream( fileName ), "UTF-8"));) {
+            String line;
 
-        boolean propertiesReading = false;
-        boolean dependenciesReading = false;
-        String moduleName = "";
-        List<EffectivePomProperty> propertiesLines = new ArrayList<>();
-        List<String> dependenciesLines = new ArrayList<>();
+            boolean propertiesReading = false;
+            boolean dependenciesReading = false;
+            String moduleName = "";
+            List<EffectivePomProperty> propertiesLines = new ArrayList<>();
+            List<String> dependenciesLines = new ArrayList<>();
 
-        AtomicBoolean endMarkerReached = new AtomicBoolean();
-        while((line = br.readLine()) != null) {
-            //<!-- Effective POM for project 'oap:oap-ws-account:jar:18.13.0.33'          -->
-            //or splitted in several rows
-            moduleName = getModuleName(line, moduleName, endMarkerReached);
+            AtomicBoolean endMarkerReached = new AtomicBoolean();
+            while ((line = br.readLine()) != null) {
+                //<!-- Effective POM for project 'oap:oap-ws-account:jar:18.13.0.33'          -->
+                //or splitted in several rows
+                moduleName = getModuleName(line, moduleName, endMarkerReached);
 
-            if (line.contains("<plugins>") ||
+                if (line.contains("<plugins>") ||
                     line.contains("pluginManagement") ||
                     line.contains("<build>")) endMarkerReached.set(true);
-            if ( endMarkerReached.get() ) continue;
-            if (line.contains("<properties>")) {
-                propertiesReading = true;
-                propertiesLines = new ArrayList<>();
-                continue;
-            }
-            if (line.contains("</properties>")) {
-                propertiesReading = false;
-                result.put(moduleName, propertiesLines);
-                continue;
-            }
-            if (propertiesReading) {
-                propertiesLines.add(new EffectivePomProperty(line));
-            }
-            if (line.contains("<dependencies>")) {
-                dependenciesReading = true;
-                dependenciesLines = new ArrayList<>();
-                continue;
-            }
-            if (line.contains("</dependencies>")) {
-                dependenciesReading = false;
-                dependencies.put(moduleName, dependenciesLines);
-                continue;
-            }
-            if (dependenciesReading) {
-                dependenciesLines.add(line);
+                if (endMarkerReached.get()) continue;
+                if (line.contains("<properties>")) {
+                    propertiesReading = true;
+                    propertiesLines = new ArrayList<>();
+                    continue;
+                }
+                if (line.contains("</properties>")) {
+                    propertiesReading = false;
+                    result.put(moduleName, propertiesLines);
+                    continue;
+                }
+                if (propertiesReading) {
+                    propertiesLines.add(new EffectivePomProperty(line));
+                }
+                if (line.contains("<dependencies>")) {
+                    dependenciesReading = true;
+                    dependenciesLines = new ArrayList<>();
+                    continue;
+                }
+                if (line.contains("</dependencies>")) {
+                    dependenciesReading = false;
+                    dependencies.put(moduleName, dependenciesLines);
+                    continue;
+                }
+                if (dependenciesReading) {
+                    dependenciesLines.add(line);
+                }
             }
         }
 //preprocess dependencies - split to single dependency lines
@@ -131,7 +128,7 @@ public class EffectivePomProcessor {
             values.forEach( row -> {
                 if(row.contains("<dependency>")) return;
                 if(row.contains("</dependency>")) {
-                    DependencyNode node = DependencyNode.parseDependency(singleDep);
+                    DependencyNode node = parseSingleDependency(singleDep);
                     deps.add(node);
                     singleDep.clear();
                 }
@@ -140,6 +137,10 @@ public class EffectivePomProcessor {
             finalDependencies.put(key, deps);
         });
         return result;
+    }
+
+    protected DependencyNode parseSingleDependency(List<String> singleDep) {
+        return DependencyNode.parseDependency(singleDep);
     }
 
     public Map<String, SimpleDependencyNode> prepareResultingTree(Map<String, SimpleDependencyNode> toFill) {
@@ -174,7 +175,7 @@ public class EffectivePomProcessor {
             endMarkerReached.set(false);
         }
         if (effectivePomForProject &&
-                line.contains("<!-- ====================================================================== -->")) {
+            line.contains("<!-- ====================================================================== -->")) {
             effectivePomForProject = false;
             String result = effectivePomForProjectLines.toString().replaceFirst("^\\s*(<!--\\s*)?'", "").replaceFirst("'(\\s*-->)?\\s*$", "");
             effectivePomForProjectLines.setLength(0);
@@ -185,5 +186,9 @@ public class EffectivePomProcessor {
             effectivePomForProjectLines.append(row.trim());
         }
         return moduleName;
+    }
+
+    public void useUsualPom(boolean useUsualPom) {
+        this.useUsualPom = useUsualPom;
     }
 }

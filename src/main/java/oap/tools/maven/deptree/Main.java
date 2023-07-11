@@ -4,6 +4,7 @@ package oap.tools.maven.deptree;
 import oap.tools.maven.deptree.processors.DependencyProcessor;
 import oap.tools.maven.deptree.processors.EffectivePomProcessor;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+import oap.tools.maven.deptree.processors.helpers.GitHelper;
 import oap.tools.maven.deptree.processors.helpers.SimpleDependencyNode;
 
 import java.nio.file.Path;
@@ -28,7 +29,6 @@ public class Main {
 //        }
         //looking or duplicates
 //        DependencyProcessor.process("/Users/mac/tmp/checkoutTest/oap-statsdb/dependency.pom.txt");
-
 
         Set<String> groupsToBuildTree = new HashSet<>();
         groupsToBuildTree.add("oap");

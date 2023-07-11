@@ -1,7 +1,45 @@
 package oap.tools.maven.deptree.processors;
 
+
+import oap.tools.maven.deptree.core.DependencyNode;
+import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+import org.apache.commons.io.IOUtils;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathConstants;
+import javax.xml.xpath.XPathFactory;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.StringReader;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
+
 /**
- * This class resolves variables for dendency in pom.xml file, if they are written as a variable, for instance
+ * This class resolves variables for dependency in pom.xml file, if they are written as a variable, for instance
  * <dependency>
  *       <groupId>oap</groupId>
  *       <artifactId>oap-storage-mongo</artifactId>
@@ -28,10 +66,372 @@ package oap.tools.maven.deptree.processors;
  * </properties>
  *
  * That processor generates map, which describes versions, locations for them and artifact.
- * artifact(groupId:artifactId:version) -> pom.file, line number, PROPERTY|VERSION
+ * artifact(groupId:artifactId:version) -> location(pom.file, line number, PROPERTY|VERSION)
  * for example
- * oap:oap-statsdb-mongo:17.10.1.4 -> /stats-db-master/pom.xml; 31; PROPERTY (like "<opastor>17.10.1.4</opastor>")
+ * oap:oap-statsdb-mongo:17.10.1.4 -> /stats-db-master/pom.xml; 31; VARIABLE (like "<opastor>17.10.1.4</opastor>")
  * oap:oap-statsdb-mongo:18.11.2.1 -> /stats-db-master/pom.xml; 33; VERSION (like "<version>18.11.2.1</version>")
  */
 public class DependencyVariableResolver {
+    public static final Set<String> ALL_GROUPS = Collections.unmodifiableSet(new HashSet<>());
+    private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
+    private Map<String, Set<EffectivePomProperty>> variables = new HashMap<>();
+
+    enum TagWhere {
+        VERSION, VARIABLE
+    }
+    static class Location {
+        private Path pathToPom;
+        private int lineNumber;
+        private TagWhere where;
+        private String variableName;
+
+        public Location(Path pathToPom, int lineNumber, TagWhere where) {
+            this.pathToPom = pathToPom;
+            this.lineNumber = lineNumber;
+            this.where = where;
+        }
+
+        public Path getPathToPom() {
+            return pathToPom;
+        }
+
+        public int getLineNumber() {
+            return lineNumber;
+        }
+
+        public TagWhere getWhere() {
+            return where;
+        }
+
+        public String getVariableName() {
+            return variableName;
+        }
+
+        @Override
+        public String toString() {
+            return "Location{" +
+                    pathToPom +
+                    ", line: " + lineNumber +
+                    ", in tag " + where +
+                    (variableName != null ? ", variable: " + variableName : "" ) +
+                    '}';
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (o == null || getClass() != o.getClass()) return false;
+            Location location = (Location) o;
+            return lineNumber == location.lineNumber && Objects.equals(pathToPom, location.pathToPom) && where == location.where && Objects.equals(variableName, location.variableName);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(pathToPom, lineNumber, where, variableName);
+        }
+
+        public void setVariableName(String variableName) {
+            this.variableName = variableName;
+        }
+    }
+
+    public Set<Location> resolve(String artifact) {
+        return locationsByArtifacts.get(artifact);
+    }
+
+    /**
+     * scans all pom files and generates map like below,
+     * oap:oap-maven-plugin -> path1
+     * oap:oap-dictionary-maven -> path2
+     *
+     * @param rootFolder
+     */
+    public Map<String, String> scanPoms(Path rootFolder, Map<String, Set<EffectivePomProperty>> properties) throws IOException {
+        Map<String, String> result = new HashMap<>();
+        Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                        if (file.toString().endsWith("effective.pom.txt")) {
+                            String pomPath = file.getParent().toAbsolutePath().toString();
+                            readPropertiesUpToRoot(properties, pomPath, result);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+        });
+        return result;
+    }
+
+    private void readPropertiesUpToRoot(Map<String, Set<EffectivePomProperty>> variables, String pomPath, Map<String, String> artifactsToFiles) {
+        String pomFilePath = pomPath + "/pom.xml";
+        File file = new File(pomFilePath);
+        if (!file.exists() || file.isDirectory()) return;
+        try {
+            DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+            DocumentBuilder db = dbf.newDocumentBuilder();
+
+            Document doc = db.parse(pomFilePath);
+            Element document = doc.getDocumentElement();
+            document.normalize();
+
+
+            XPathFactory xpathFactory = XPathFactory.newInstance();
+            XPath xpath = xpathFactory.newXPath();
+
+            String groupId = (String) xpath.compile("/project/groupId/text()").evaluate(doc, XPathConstants.STRING);
+            String artifactId = (String) xpath.compile("/project/artifactId/text()").evaluate(doc, XPathConstants.STRING);
+
+            if (groupId.isEmpty()) {
+                groupId = (String) xpath.compile("/project/parent/groupId/text()").evaluate(doc, XPathConstants.STRING);
+            }
+            if (artifactId.isEmpty()) {
+                artifactId = (String) xpath.compile("/project/parent/artifactId/text()").evaluate(doc, XPathConstants.STRING);
+            }
+
+
+            scanNodes(doc, "project", elementProject -> {
+
+                scanNodes(elementProject, "properties", elementProperties -> {
+                    Set<EffectivePomProperty> vars = variables.computeIfAbsent(pomFilePath, k -> new LinkedHashSet<>());
+                    scanNodes(elementProperties, null, property -> {
+                        EffectivePomProperty effectivePomProperty = new EffectivePomProperty();
+                        effectivePomProperty.setName(property.getTagName());
+                        effectivePomProperty.setValue(property.getTextContent());
+                        effectivePomProperty.setLine("<"+property.getTagName()+">"+property.getTextContent()+"</"+property.getTagName()+">");
+                        vars.add(effectivePomProperty);
+                        System.err.println(effectivePomProperty);
+                    });
+                });
+
+            });
+            artifactsToFiles.put(groupId+":"+artifactId, pomFilePath);
+            readPropertiesUpToRoot(variables, new File(pomPath).getParent(), artifactsToFiles);
+        } catch (Exception ex){
+
+        }
+    }
+
+    /** Reads a pom file and creates a location for it, put that location into map.
+     *
+     * @param rootFolder
+     */
+    public void readPom(Path rootFolder) throws IOException {
+//        var var = new HashMap<String, Set<EffectivePomProperty>>();
+        var linksToPoms = scanPoms(rootFolder, variables);
+        List<EffectivePomProperty> allProperties = new ArrayList();
+        Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (file.toString().endsWith("effective.pom.txt")) {
+                    System.err.println("Reading effective pom.xml file for " + file.toString());
+//                    EffectivePomProcessor pomProcessor = new EffectivePomProcessor(ALL_GROUPS);
+                    //read properties
+//                    var props = pomProcessor.processEffectivePom(file.toString());
+//                    props.forEach( (key, value) -> {
+//
+//                    });
+                    //read dependencies
+                    String line;
+                    BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream( file.toFile() ), "UTF-8"));
+                    boolean dependenciesReading = false;
+                    boolean singleDependencyReading = false;
+                    boolean propertiesReading = false;
+                    Map<String, String> variables = new HashMap<>();
+                    List<String> singleDependency = new ArrayList<>();
+                    while((line = br.readLine()) != null) {
+                        if (line.contains("<build>") || line.contains("<repositories>")) {
+                            break;
+                        }
+                        if (propertiesReading && line.contains("</properties>")){
+                            propertiesReading = false;
+                            continue;
+                        }
+                        if (dependenciesReading && line.contains("</dependencies>")) {
+                            dependenciesReading = false;
+                            continue;
+                        }
+                        if (propertiesReading) {
+                            var property = new EffectivePomProperty(line);
+                            variables.put(property.getName(), property.getValue());
+                            allProperties.add(property);
+                            continue;
+                        }
+                        if (line.contains("<properties>")) {
+                            propertiesReading = true;
+                            continue;
+                        }
+                        if (line.contains("<dependencies>")) {
+                            dependenciesReading = true;
+                            continue;
+                        }
+                        if (dependenciesReading && line.contains("<dependency>")) {
+                            singleDependencyReading = true;
+                            singleDependency.clear();
+                            continue;
+                        }
+                        if (singleDependencyReading && line.contains("</dependency>")) {
+                            singleDependencyReading = false;
+                            DependencyNode dependency = DependencyNode.parseDependency(singleDependency);
+
+                            var path = Path.of(file.getParent().toAbsolutePath().toString()+"/pom.xml");
+                            int lineNumber = Integer.parseInt(dependency.getCommentLineForVersion().split(",\\s++line\\s++")[1]);
+                            var location = getArtifact(dependency.getCommentLineForVersion(), path, lineNumber);
+                            String[] artifact = dependency.getCommentLineForVersion().split(":");
+                            location.pathToPom = Path.of(linksToPoms.get(artifact[0]+":"+artifact[1]));
+//                            System.err.println("dep: " + dependency + "loc: " + location);
+                            Set<Location> locations = locationsByArtifacts.get(dependency.getArtifactCanonicalForm());
+                            if (locations == null) {
+                                locations = new LinkedHashSet<>();
+                                locationsByArtifacts.put(dependency.getArtifactCanonicalForm(), locations);
+                            }
+                            locations.add(location);
+                            continue;
+                        }
+                        if (singleDependencyReading) {
+                            singleDependency.add(line);
+                        }
+                    }
+                    // resolving here - is a location to var in <property> or in <version>
+                    locationsByArtifacts.forEach( (key, list)-> {
+                        for (Location value : list) {
+                            if (value.where == TagWhere.VARIABLE) {
+                                //need additional resolving in original pom
+                                String row = getLine(value.pathToPom, value.lineNumber);
+                                if (row.contains("<version>${") && row.contains("}</version>")) {
+                                    String variable = row.replaceAll(".*?<version>\\$\\{([^}<]++)\\}</version>.*", "$1");
+                                    value.setVariableName(variable);
+                                } else {
+                                    value.where = TagWhere.VERSION;
+                                    String variable = row.replaceAll(".*?<version>([^<]++)</version>.*", "$1");
+                                    value.setVariableName(variable);
+                                }
+                            }
+                        }
+                    });
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+
+        // resolving phase 2 here - climb up to find <property> for variables
+        locationsByArtifacts.forEach( (key, list)-> {
+            if (!key.contains("lombok")) return;
+
+
+
+
+
+            for (Location value : list) {
+                if (value.where == TagWhere.VARIABLE) {
+                    Set<EffectivePomProperty> propertySet = getPropertySet(value.pathToPom.toString());
+
+                    Optional<EffectivePomProperty> variable = propertySet
+                            .stream()
+                            .filter( effectivePomProperty -> effectivePomProperty.getName().equals(value.variableName))
+                            .findFirst();
+                    if (variable.isPresent()) {
+                        System.err.println(key + " -> variable: " + value.variableName + " in " + value.pathToPom );
+                    }
+                }
+            }
+        });
+//     now we have links to pom. where next info
+//        <version>${opastor}</version>
+//                   or
+//        <version>12.4.3</version>
+
+locationsByArtifacts.forEach((key,value)->{
+    if (key.contains("lombok")) {
+        System.out.println(key+" -> "+value);
+    }
+});
+        System.out.println("done");
+    }
+
+    private Set<EffectivePomProperty> getPropertySet(String path) {
+        Set<EffectivePomProperty> result = variables.get(path);
+        while(result == null) {
+            File parentFile = new File(path).getParentFile();
+            if (parentFile == null) break;
+            path = parentFile +"/pom.xml";
+            result = variables.get(path);
+            path = parentFile.getAbsolutePath();
+        }
+        return result;
+    }
+
+    private String getLine(Path pathToPom, int lineNumber) {
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream( pathToPom.toFile() ), "UTF-8"));) {
+            String line;
+            int lineCounter = 0;
+            while ((line = br.readLine()) != null) {
+                lineCounter++;
+                if (lineCounter == lineNumber) return line;
+            }
+        } catch (IOException ex) {
+            System.err.println("Cannot read file: "+pathToPom.toString()+", reason: "+ex.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Resolves
+     * oap:oap-stats-db-master:${oap-statsdb.project.version}, line 20
+     *
+     * @param line
+     * @param path
+     * @param lineNumber
+     * @return resolved artifact 'oap:oap-stats-db-master:17.2.4.1'
+     */
+    private Location getArtifact(String line, Path path, int lineNumber) {
+        String[] elements = line.split(":");
+        String var = elements[2].replaceAll(",\\s++line\\s++\\d++", "");
+        TagWhere tagWhere = TagWhere.VERSION;
+        if (var.startsWith("${") && var.endsWith("}")) {
+            tagWhere = TagWhere.VARIABLE;
+        }
+        return new Location(path, lineNumber, tagWhere);
+    }
+
+    public static void main(String[] args) throws IOException {
+//        GitHelper.walkAndRunMavenCommands(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
+
+        DependencyVariableResolver resolver = new DependencyVariableResolver();
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/"));
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-ws/"));
+        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tree/"));
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tsv/"));
+    }
+
+    public void scanNodes(Document element, String tag, Consumer<Element> consumer) {
+        NodeList propsNodes = element.getElementsByTagName(tag);
+        for (int temp = 0; temp < propsNodes.getLength(); temp++) {
+            Node nNode = propsNodes.item(temp);
+            if (nNode.getNodeType() == Node.ELEMENT_NODE) {
+                Element elem = (Element) nNode;
+                consumer.accept(elem);
+            }
+        }
+    }
+
+    /**
+     *
+     * @param element
+     * @param tag
+     * @param consumer
+     * @return true if nodes were processed, otherwise returns false
+     */
+    public boolean scanNodes(Element element, String tag, Consumer<Element> consumer) {
+        NodeList propsNodes = tag == null
+                ? element.getChildNodes()
+                : element.getElementsByTagName(tag);
+        for (int temp = 0; temp < propsNodes.getLength(); temp++) {
+            Node nNode = propsNodes.item(temp);
+            if (nNode.getNodeType() == Node.ELEMENT_NODE) {
+                Element elem = (Element) nNode;
+                consumer.accept(elem);
+            }
+        }
+        return propsNodes.getLength() > 0;
+    }
 }

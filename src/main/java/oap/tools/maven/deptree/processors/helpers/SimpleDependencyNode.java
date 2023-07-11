@@ -12,6 +12,12 @@ public class SimpleDependencyNode {
     String version;
     List<SimpleDependencyNode> children = new ArrayList<>();
 
+    public SimpleDependencyNode(String groupId, String artifactId, String version) {
+        this.groupId = groupId;
+        this.artifactId = artifactId;
+        this.version = version;
+    }
+
     public SimpleDependencyNode(DependencyNode node) {
         groupId = node.getGroupId();
         artifactId = node.getArtifactId();
