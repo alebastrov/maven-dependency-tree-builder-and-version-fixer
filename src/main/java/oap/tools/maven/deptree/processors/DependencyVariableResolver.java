@@ -3,8 +3,6 @@ package oap.tools.maven.deptree.processors;
 
 import oap.tools.maven.deptree.core.DependencyNode;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
-import oap.tools.maven.deptree.processors.helpers.GitHelper;
-import org.apache.commons.io.IOUtils;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -23,7 +21,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -40,9 +37,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * This class resolves variables for dependency in pom.xml file, if they are written as a variable, for instance
@@ -80,7 +78,7 @@ import java.util.function.Consumer;
 public class DependencyVariableResolver {
     public static final Set<String> ALL_GROUPS = Collections.unmodifiableSet(new HashSet<>());
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
-    private Map<String, Set<EffectivePomProperty>> variables = new HashMap<>();
+    private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
 
     enum TagWhere {
         VERSION, VARIABLE
@@ -219,7 +217,7 @@ public class DependencyVariableResolver {
      * @param rootFolder
      */
     public void readPom(Path rootFolder) throws IOException {
-        var linksToPoms = scanPoms(rootFolder, variables);
+        var linksToPoms = scanPoms(rootFolder, artifactsToFiles);
         List<EffectivePomProperty> allProperties = new ArrayList();
         Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
             @Override
@@ -243,6 +241,7 @@ public class DependencyVariableResolver {
                             property.setLine("<"+property.getName()+">" + property.getValue() + "</"+property.getName()+"> <!-- " + comment + " -->");
                             if (comment.contains(", line")) property.setLineNumber(Integer.parseInt(comment.split(", line")[1].trim()));
                             allProperties.add(property);
+                            if(property.getLine().contains("lombok")) System.err.println("<property> "+ property +" in file "+file.toString());
                         });
 
                         NodeList dependencies = (NodeList) xpath.compile("/project/dependencies/dependency").evaluate(doc, XPathConstants.NODESET);
@@ -261,6 +260,9 @@ public class DependencyVariableResolver {
                             location.pathToPom = Path.of(linksToPoms.get(artifact[0] + ":" + artifact[1]));
                             Set<Location> locations = locationsByArtifacts.computeIfAbsent(dependency.getArtifactCanonicalForm(), k -> new LinkedHashSet<>());
                             locations.add(location);
+                            if (groupId.contains("lombok") || artifactId.contains("lombok")) {
+                                System.err.println("<dependency>" +dependency.getArtifactCanonicalForm()+ " in file "+file.toString());
+                            }
                         });
 
                     } catch (Exception ex) {
@@ -272,14 +274,12 @@ public class DependencyVariableResolver {
                         for (Location value : list) {
                             if (value.where == TagWhere.VARIABLE) {
                                 //need additional resolving in original pom
-                                String row = getLine(value.pathToPom, value.lineNumber);
+                                String row = getLineWithVersionTag(value.pathToPom, value.lineNumber);
                                 if (row.contains("<version>${") && row.contains("}</version>")) {
                                     String variable = row.replaceAll(".*?<version>\\$\\{([^}<]++)\\}</version>.*", "$1");
                                     value.setVariableName(variable);
                                 } else {
                                     value.where = TagWhere.VERSION;
-                                    String variable = row.replaceAll(".*?<version>([^<]++)</version>.*", "$1");
-                                    value.setVariableName(variable);
                                 }
                             }
                         }
@@ -305,6 +305,9 @@ public class DependencyVariableResolver {
                         value.lineNumber = 0;
                         uniqueLocations.add(value);
                     }
+                }
+                else {
+                    uniqueLocations.add(value);
                 }
             }
             locationsByArtifacts.put(key, uniqueLocations);
@@ -347,30 +350,87 @@ public class DependencyVariableResolver {
 
     private Tuple<String, Set<EffectivePomProperty>> getPropertySet(String path) {
         String pathWhereFound = path;
-        Set<EffectivePomProperty> result = variables.get(path);
+        Set<EffectivePomProperty> result = artifactsToFiles.get(path);
         while(result == null) {
             File parentFile = new File(path).getParentFile();
             if (parentFile == null) break;
             path = parentFile +"/pom.xml";
             pathWhereFound = path;
-            result = variables.get(path);
+            result = artifactsToFiles.get(path);
             path = parentFile.getAbsolutePath();
         }
         return new Tuple<>(pathWhereFound, result);
     }
 
-    private String getLine(Path pathToPom, int lineNumber) {
+    private static final Pattern VALID_XML_TAG = Pattern.compile("\\s*+<([^>]++)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
+    /** Reads file and gets the row (single or several) which has given number
+     * If row does not contain valid XML element, it reads next lines till the tag is closed
+     * For instance for given file and line 3 it returns <version>${oap.deps.lombok}</version>
+     * 1:   <groupId>org.projectlombok</groupId>
+     * 2:   <artifactId>lombok</artifactId>
+     * 3:   <version>
+     * 4:       ${oap.deps.lombok}
+     * 5:   </version>
+     *
+     * @param pathToPom
+     * @param lineNumber
+     * @return
+     */
+    private String getLineWithVersionTag(Path pathToPom, int lineNumber) {
+        StringBuilder result = new StringBuilder();
         try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream( pathToPom.toFile() ), "UTF-8"));) {
             String line;
             int lineCounter = 0;
             while ((line = br.readLine()) != null) {
                 lineCounter++;
-                if (lineCounter == lineNumber) return line;
+                if (lineCounter == lineNumber) {
+                    //check if line contains valid XML fragment
+                    Matcher matcher = VALID_XML_TAG.matcher(line.trim());
+                    if (matcher.find()) return line;
+                    result.append(line.trim());
+                }
+                //looking for closing tag
+                if (lineCounter > lineNumber) {
+                    int index = line.trim().indexOf("</version>");
+                    if (index >= 0) {
+                        result.append(line.trim().substring(0, index +"</version>".length()));
+                        break;
+                    }
+                    result.append(line.trim());
+                }
             }
         } catch (IOException ex) {
-            System.err.println("Cannot read file: "+pathToPom.toString()+", reason: "+ex.getMessage());
+            throw new RuntimeException("Cannot read file: "+pathToPom.toString(), ex);
         }
-        return null;
+        return result.toString();
+    }
+
+    /**
+     * Returns a first XML tag name from given line,
+     * for instance for line <version html="1234"><td>fdfdfd</td>....
+     * it returns 'version'
+     * @param line
+     * @return
+     */
+    private String getFirstXmlTag(String line) {
+        StringBuilder tag = new StringBuilder();
+        boolean startTag = false;
+        for(char c : line.toCharArray()) {
+            if (c == '<') {
+                startTag = true;
+                continue;
+            }
+            if (startTag && c == '>') {
+                startTag = false;
+                continue;
+            }
+            if (startTag && c == ' ') {
+                startTag = false;
+                continue;
+            }
+            if (startTag) tag.append(c);
+        }
+        return tag.toString();
     }
 
     /**
@@ -390,17 +450,6 @@ public class DependencyVariableResolver {
             tagWhere = TagWhere.VARIABLE;
         }
         return new Location(path, lineNumber, tagWhere);
-    }
-
-    public static void main(String[] args) throws IOException {
-//        GitHelper.walkAndRunMavenCommands(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
-
-        DependencyVariableResolver resolver = new DependencyVariableResolver();
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/"));
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-ws/"));
-        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tree/"));
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tsv/"));
     }
 
     public void scanNodes(Document element, String tag, Consumer<Element> consumer) {
@@ -462,4 +511,16 @@ public class DependencyVariableResolver {
             throw new RuntimeException(ex);
         }
     }
+
+    public static void main(String[] args) throws IOException {
+//        GitHelper.walkAndRunMavenCommands(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
+
+        DependencyVariableResolver resolver = new DependencyVariableResolver();
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/"));
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-ws/"));
+        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tree/"));
+//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tsv/"));
+    }
+
 }
