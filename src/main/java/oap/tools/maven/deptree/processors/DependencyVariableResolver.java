@@ -28,7 +28,6 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -38,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -74,9 +74,10 @@ import java.util.regex.Pattern;
  * for example
  * oap:oap-statsdb-mongo:17.10.1.4 -> /stats-db-master/pom.xml; 31; VARIABLE (like "<opastor>17.10.1.4</opastor>")
  * oap:oap-statsdb-mongo:18.11.2.1 -> /stats-db-master/pom.xml; 33; VERSION (like "<version>18.11.2.1</version>")
+ *
+ * USAGE: Just run 'readPom(root)' method. then call 'resolve(artifact)'
  */
 public class DependencyVariableResolver {
-    public static final Set<String> ALL_GROUPS = Collections.unmodifiableSet(new HashSet<>());
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
 
@@ -139,8 +140,35 @@ public class DependencyVariableResolver {
         }
     }
 
+    /**
+     * Returns all locations of given artifact in form 'groupId:artifactId:jar:version'
+     * @param artifact
+     * @return
+     */
     public Set<Location> resolve(String artifact) {
         return locationsByArtifacts.get(artifact);
+    }
+
+    /**
+     * Walks through artifact with given "groupId:artifactId" and consumes each
+     * @param groupAndArtifact
+     * @param consumer
+     */
+    public ConsumeResult forGroupAndArtifact(String groupAndArtifact, BiConsumer<String, Location> consumer) {
+        ConsumeResult[] result = new ConsumeResult[1];
+        result[0] = ConsumeResult.NOT_FOUND;
+        locationsByArtifacts.forEach( (key, value) -> {
+            if (key.startsWith(groupAndArtifact)) {
+                result[0] = ConsumeResult.CONSUMED;
+                if (value.isEmpty()) result[0] = ConsumeResult.EMPTY;
+                else value.forEach( loc -> consumer.accept(key, loc));
+            }
+        });
+        return result[0];
+    }
+
+    public static enum ConsumeResult {
+        CONSUMED, EMPTY, NOT_FOUND;
     }
 
     /**
@@ -212,7 +240,9 @@ public class DependencyVariableResolver {
         }
     }
 
-    /** Reads a pom file and creates a location for it, put that location into map.
+    /**
+     * Main point of class.
+     * Reads a pom file and creates a location for it, put that location into map.
      *
      * @param rootFolder
      */
@@ -512,11 +542,11 @@ public class DependencyVariableResolver {
 //        GitHelper.walkAndRunMavenCommands(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
 
         DependencyVariableResolver resolver = new DependencyVariableResolver();
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/"));
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-ws/"));
-        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tree/"));
-//        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/oap-tsv/"));
+        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/"));
+
+        resolver.forGroupAndArtifact("org.projectlombok:lombok", (key,value)->{
+            System.err.println(key + " -> " + value);
+        });
     }
 
 }
