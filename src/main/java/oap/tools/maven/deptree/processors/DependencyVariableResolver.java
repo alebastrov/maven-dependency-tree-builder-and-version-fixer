@@ -3,6 +3,8 @@ package oap.tools.maven.deptree.processors;
 
 import oap.tools.maven.deptree.core.DependencyNode;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+import oap.tools.maven.deptree.processors.helpers.Location;
+import oap.tools.maven.deptree.processors.helpers.TagWhere;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -33,7 +35,6 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -81,65 +82,6 @@ import java.util.regex.Pattern;
 public class DependencyVariableResolver {
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
-
-    enum TagWhere {
-        VERSION, VARIABLE
-    }
-    static class Location {
-        private Path pathToPom;
-        private int lineNumber;
-        private TagWhere where;
-        private String variableName;
-
-        public Location(Path pathToPom, int lineNumber, TagWhere where) {
-            this.pathToPom = pathToPom;
-            this.lineNumber = lineNumber;
-            this.where = where;
-        }
-
-        public Path getPathToPom() {
-            return pathToPom;
-        }
-
-        public int getLineNumber() {
-            return lineNumber;
-        }
-
-        public TagWhere getWhere() {
-            return where;
-        }
-
-        public String getVariableName() {
-            return variableName;
-        }
-
-        @Override
-        public String toString() {
-            return "Location{" +
-                    pathToPom +
-                    (lineNumber > 0 ? ", line: " + lineNumber : "") +
-                    ", in tag " + where +
-                    (variableName != null ? ", variable: " + variableName : "" ) +
-                    '}';
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (o == null || getClass() != o.getClass()) return false;
-            Location location = (Location) o;
-            return lineNumber == location.lineNumber && Objects.equals(pathToPom, location.pathToPom) && where == location.where && Objects.equals(variableName, location.variableName);
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(pathToPom, lineNumber, where, variableName);
-        }
-
-        public void setVariableName(String variableName) {
-            this.variableName = variableName;
-        }
-    }
 
     /**
      * Returns all locations of given artifact in form 'groupId:artifactId:jar:version'
@@ -289,7 +231,7 @@ public class DependencyVariableResolver {
                             int lineNumber = Integer.parseInt(dependency.getCommentLineForVersion().split(",\\s++line\\s++")[1]);
                             var location = getArtifact(dependency.getCommentLineForVersion(), path, lineNumber);
                             String[] artifact = dependency.getCommentLineForVersion().split(":");
-                            location.pathToPom = Path.of(linksToPoms.get(artifact[0] + ":" + artifact[1]));
+                            location.setPathToPom(Path.of(linksToPoms.get(artifact[0] + ":" + artifact[1])));
                             Set<Location> locations = locationsByArtifacts.computeIfAbsent(dependency.getArtifactCanonicalForm(), k -> new LinkedHashSet<>());
                             locations.add(location);
                         });
@@ -301,14 +243,14 @@ public class DependencyVariableResolver {
                     // resolving here - is a location to var in <property> or in <version>
                     locationsByArtifacts.forEach( (key, list)-> {
                         for (Location value : list) {
-                            if (value.where == TagWhere.VARIABLE) {
+                            if (value.getWhere() == TagWhere.VARIABLE) {
                                 //need additional resolving in original pom
-                                String row = getLineWithVersionTag(value.pathToPom, value.lineNumber);
+                                String row = getLineWithVersionTag(value.getPathToPom(), value.getLineNumber());
                                 if (row.contains("<version>${") && row.contains("}</version>")) {
                                     String variable = row.replaceAll(".*?<version>\\$\\{([^}<]++)\\}</version>.*", "$1");
                                     value.setVariableName(variable);
                                 } else {
-                                    value.where = TagWhere.VERSION;
+                                    value.setWhere(TagWhere.VERSION);
                                 }
                             }
                         }
@@ -322,16 +264,16 @@ public class DependencyVariableResolver {
         locationsByArtifacts.forEach( (key, list)-> {
             Set<Location> uniqueLocations = new HashSet<>();
             for (Location value : list) {
-                if (value.where == TagWhere.VARIABLE) {
-                    Tuple<String, Set<EffectivePomProperty>> propertySet = getPropertySet(value.pathToPom.toString());
+                if (value.getWhere() == TagWhere.VARIABLE) {
+                    Tuple<String, Set<EffectivePomProperty>> propertySet = getPropertySet(value.getPathToPom().toString());
 
                     Optional<EffectivePomProperty> variable = propertySet.getSecond()
                             .stream()
-                            .filter( effectivePomProperty -> effectivePomProperty.getName().equals(value.variableName))
+                            .filter( effectivePomProperty -> effectivePomProperty.getName().equals(value.getVariableName()))
                             .findFirst();
                     if (variable.isPresent()) {
-                        value.pathToPom = Path.of(propertySet.getFirst());
-                        value.lineNumber = 0;
+                        value.setPathToPom(Path.of(propertySet.getFirst()));
+                        value.setLineNumber(0);
                         uniqueLocations.add(value);
                     }
                 }
@@ -481,7 +423,7 @@ public class DependencyVariableResolver {
         return new Location(path, lineNumber, tagWhere);
     }
 
-    public void scanNodes(Document element, String tag, Consumer<Element> consumer) {
+    public static void scanNodes(Document element, String tag, Consumer<Element> consumer) {
         NodeList propsNodes = element.getElementsByTagName(tag);
         scanNodes(propsNodes, consumer);
     }
@@ -493,7 +435,7 @@ public class DependencyVariableResolver {
      * @param consumer
      * @return true if nodes were processed, otherwise returns false
      */
-    public boolean scanNodes(Element element, String tag, Consumer<Element> consumer) {
+    public static boolean scanNodes(Element element, String tag, Consumer<Element> consumer) {
         NodeList propsNodes = tag == null
                 ? element.getChildNodes()
                 : element.getElementsByTagName(tag);
@@ -501,7 +443,7 @@ public class DependencyVariableResolver {
         return propsNodes.getLength() > 0;
     }
 
-    public boolean scanNodes(NodeList nodes, Consumer<Element> consumer) {
+    public static boolean scanNodes(NodeList nodes, Consumer<Element> consumer) {
         for (int temp = 0; temp < nodes.getLength(); temp++) {
             Node nNode = nodes.item(temp);
             if (nNode.getNodeType() == Node.ELEMENT_NODE) {
