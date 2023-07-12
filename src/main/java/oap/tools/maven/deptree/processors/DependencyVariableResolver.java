@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -157,7 +158,9 @@ public class DependencyVariableResolver {
     public ConsumeResult forGroupAndArtifact(String groupAndArtifact, BiConsumer<String, Location> consumer) {
         ConsumeResult[] result = new ConsumeResult[1];
         result[0] = ConsumeResult.NOT_FOUND;
-        locationsByArtifacts.forEach( (key, value) -> {
+        TreeMap<String, Set<Location>> sortedMap = new TreeMap<>();
+        sortedMap.putAll( locationsByArtifacts );
+        sortedMap.forEach( (key, value) -> {
             if (key.startsWith(groupAndArtifact)) {
                 result[0] = ConsumeResult.CONSUMED;
                 if (value.isEmpty()) result[0] = ConsumeResult.EMPTY;
@@ -544,7 +547,7 @@ public class DependencyVariableResolver {
         DependencyVariableResolver resolver = new DependencyVariableResolver();
         resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/"));
 
-        resolver.forGroupAndArtifact("org.projectlombok:lombok", (key,value)->{
+        resolver.forGroupAndArtifact("", (key,value)->{
             System.err.println(key + " -> " + value);
         });
     }
