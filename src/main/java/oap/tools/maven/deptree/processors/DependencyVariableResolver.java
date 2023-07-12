@@ -15,13 +15,16 @@ import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathConstants;
+import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,6 +41,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -223,67 +227,46 @@ public class DependencyVariableResolver {
                 if (file.toString().endsWith("effective.pom.txt")) {
                     System.out.println("Reading effective pom.xml file for " + file.toString());
 
-                    String line;
-                    try(BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream( file.toFile() ), "UTF-8"))) {
-                        boolean dependenciesReading = false;
-                        boolean singleDependencyReading = false;
-                        boolean propertiesReading = false;
-                        Map<String, String> variables = new HashMap<>();
-                        List<String> singleDependency = new ArrayList<>();
-                        while ((line = br.readLine()) != null) {
-                            if (line.contains("<build>") || line.contains("<repositories>")) {
-                                break;
-                            }
-                            if (propertiesReading && line.contains("</properties>")) {
-                                propertiesReading = false;
-                                continue;
-                            }
-                            if (dependenciesReading && line.contains("</dependencies>")) {
-                                dependenciesReading = false;
-                                continue;
-                            }
-                            if (propertiesReading) {
-                                var property = new EffectivePomProperty(line);
-                                variables.put(property.getName(), property.getValue());
-                                allProperties.add(property);
-                                continue;
-                            }
-                            if (line.contains("<properties>")) {
-                                propertiesReading = true;
-                                continue;
-                            }
-                            if (line.contains("<dependencies>")) {
-                                dependenciesReading = true;
-                                continue;
-                            }
-                            if (dependenciesReading && line.contains("<dependency>")) {
-                                singleDependencyReading = true;
-                                singleDependency.clear();
-                                continue;
-                            }
-                            if (singleDependencyReading && line.contains("</dependency>")) {
-                                singleDependencyReading = false;
-                                DependencyNode dependency = DependencyNode.parseDependency(singleDependency);
+                    Tuple<Document, Element> documentElementTuple = getDocumentFromEffectivePom(file.toString());
+                    try {
+                        Document doc = documentElementTuple.getFirst();
+                        XPathFactory xpathFactory = XPathFactory.newInstance();
+                        XPath xpath = xpathFactory.newXPath();
 
-                                var path = Path.of(file.getParent().toAbsolutePath().toString() + "/pom.xml");
-                                int lineNumber = Integer.parseInt(dependency.getCommentLineForVersion().split(",\\s++line\\s++")[1]);
-                                var location = getArtifact(dependency.getCommentLineForVersion(), path, lineNumber);
-                                String[] artifact = dependency.getCommentLineForVersion().split(":");
-                                location.pathToPom = Path.of(linksToPoms.get(artifact[0] + ":" + artifact[1]));
-//                            System.err.println("dep: " + dependency + "loc: " + location);
-                                Set<Location> locations = locationsByArtifacts.get(dependency.getArtifactCanonicalForm());
-                                if (locations == null) {
-                                    locations = new LinkedHashSet<>();
-                                    locationsByArtifacts.put(dependency.getArtifactCanonicalForm(), locations);
-                                }
-                                locations.add(location);
-                                continue;
-                            }
-                            if (singleDependencyReading) {
-                                singleDependency.add(line);
-                            }
-                        }
+                        NodeList properties = (NodeList) xpath.compile("/project/properties/*").evaluate(doc, XPathConstants.NODESET);
+                        AtomicInteger counter = new AtomicInteger();
+                        scanNodes(properties, propertyNode -> {
+                            var property = new EffectivePomProperty();
+                            property.setName(getTextFromXpath(xpath, "name()", propertyNode));
+                            property.setValue(getTextFromXpath(xpath, "text()", propertyNode));
+                            String comment = getTextFromXpath(xpath, "../comment()["+counter.incrementAndGet()+"]", propertyNode);
+                            property.setLine("<"+property.getName()+">" + property.getValue() + "</"+property.getName()+"> <!-- " + comment + " -->");
+                            if (comment.contains(", line")) property.setLineNumber(Integer.parseInt(comment.split(", line")[1].trim()));
+                            allProperties.add(property);
+                        });
+
+                        NodeList dependencies = (NodeList) xpath.compile("/project/dependencies/dependency").evaluate(doc, XPathConstants.NODESET);
+                        scanNodes(dependencies, dependencyNode -> {
+                            String groupId = getTextFromXpath(xpath, "groupId/text()", dependencyNode);
+                            String artifactId = getTextFromXpath(xpath, "artifactId/text()", dependencyNode);
+                            String version = getTextFromXpath(xpath, "version/text()", dependencyNode);
+                            String commentLineForVersion = getTextFromXpath(xpath, "comment()[3]", dependencyNode);
+                            DependencyNode dependency = new DependencyNode(groupId, artifactId, "jar", null, version, null, null, false);
+                            if (commentLineForVersion.length() > 0) dependency.setCommentLineForVersion(commentLineForVersion);
+
+                            var path = Path.of(file.getParent().toAbsolutePath().toString() + "/pom.xml");
+                            int lineNumber = Integer.parseInt(dependency.getCommentLineForVersion().split(",\\s++line\\s++")[1]);
+                            var location = getArtifact(dependency.getCommentLineForVersion(), path, lineNumber);
+                            String[] artifact = dependency.getCommentLineForVersion().split(":");
+                            location.pathToPom = Path.of(linksToPoms.get(artifact[0] + ":" + artifact[1]));
+                            Set<Location> locations = locationsByArtifacts.computeIfAbsent(dependency.getArtifactCanonicalForm(), k -> new LinkedHashSet<>());
+                            locations.add(location);
+                        });
+
+                    } catch (Exception ex) {
+                        throw new RuntimeException(ex);
                     }
+
                     // resolving here - is a location to var in <property> or in <version>
                     locationsByArtifacts.forEach( (key, list)-> {
                         for (Location value : list) {
@@ -333,6 +316,15 @@ public class DependencyVariableResolver {
             }
         });
         System.out.println("=============================== done =============================");
+    }
+
+    private String getTextFromXpath(XPath xpath, String expression, Element root) {
+        try {
+            String evaluated = (String) xpath.compile(expression).evaluate(root, XPathConstants.STRING);
+            return evaluated.trim();
+        } catch (XPathExpressionException e) {
+            throw new RuntimeException("Expression " + expression + " failed.", e);
+        }
     }
 
     static class Tuple<T,V> {
@@ -413,13 +405,7 @@ public class DependencyVariableResolver {
 
     public void scanNodes(Document element, String tag, Consumer<Element> consumer) {
         NodeList propsNodes = element.getElementsByTagName(tag);
-        for (int temp = 0; temp < propsNodes.getLength(); temp++) {
-            Node nNode = propsNodes.item(temp);
-            if (nNode.getNodeType() == Node.ELEMENT_NODE) {
-                Element elem = (Element) nNode;
-                consumer.accept(elem);
-            }
-        }
+        scanNodes(propsNodes, consumer);
     }
 
     /**
@@ -433,13 +419,47 @@ public class DependencyVariableResolver {
         NodeList propsNodes = tag == null
                 ? element.getChildNodes()
                 : element.getElementsByTagName(tag);
-        for (int temp = 0; temp < propsNodes.getLength(); temp++) {
-            Node nNode = propsNodes.item(temp);
+        scanNodes(propsNodes, consumer);
+        return propsNodes.getLength() > 0;
+    }
+
+    public boolean scanNodes(NodeList nodes, Consumer<Element> consumer) {
+        for (int temp = 0; temp < nodes.getLength(); temp++) {
+            Node nNode = nodes.item(temp);
             if (nNode.getNodeType() == Node.ELEMENT_NODE) {
                 Element elem = (Element) nNode;
                 consumer.accept(elem);
             }
         }
-        return propsNodes.getLength() > 0;
+        return nodes.getLength() > 0;
+    }
+
+    public static Tuple<Document, Element> getDocumentFromEffectivePom(String pathToPom) {
+        Document doc = null;
+        Element document = null;
+        String xml = null;
+        try {
+            byte[] bytes = Files.readAllBytes(Path.of(pathToPom));
+            String nonXml = new String(bytes, StandardCharsets.UTF_8);
+            int start = nonXml.indexOf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+            int end = nonXml.indexOf("</projects>");
+            if (end < 0) {
+                end = nonXml.indexOf("</project>");
+                xml = nonXml.substring(start, end + "</project>".length());
+            } else {
+                xml = nonXml.substring(start, end + "</projects>".length());
+            }
+            ByteArrayInputStream bais = new ByteArrayInputStream(xml.getBytes());
+            InputSource inputSource = new InputSource(bais);
+            DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+            DocumentBuilder db = dbf.newDocumentBuilder();
+
+            doc = db.parse(inputSource);
+            document = doc.getDocumentElement();
+            document.normalize();
+            return new Tuple<>(doc, document);
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
     }
 }
