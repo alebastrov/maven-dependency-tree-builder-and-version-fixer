@@ -241,7 +241,6 @@ public class DependencyVariableResolver {
                             property.setLine("<"+property.getName()+">" + property.getValue() + "</"+property.getName()+"> <!-- " + comment + " -->");
                             if (comment.contains(", line")) property.setLineNumber(Integer.parseInt(comment.split(", line")[1].trim()));
                             allProperties.add(property);
-                            if(property.getLine().contains("lombok")) System.err.println("<property> "+ property +" in file "+file.toString());
                         });
 
                         NodeList dependencies = (NodeList) xpath.compile("/project/dependencies/dependency").evaluate(doc, XPathConstants.NODESET);
@@ -260,9 +259,6 @@ public class DependencyVariableResolver {
                             location.pathToPom = Path.of(linksToPoms.get(artifact[0] + ":" + artifact[1]));
                             Set<Location> locations = locationsByArtifacts.computeIfAbsent(dependency.getArtifactCanonicalForm(), k -> new LinkedHashSet<>());
                             locations.add(location);
-                            if (groupId.contains("lombok") || artifactId.contains("lombok")) {
-                                System.err.println("<dependency>" +dependency.getArtifactCanonicalForm()+ " in file "+file.toString());
-                            }
                         });
 
                     } catch (Exception ex) {
