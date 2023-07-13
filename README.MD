@@ -1,4 +1,6 @@
-This utility analyzes output of 'mvn dependency:tree' for duplicates.
+This utility:
+- analyzes output of 'mvn dependency:tree' for duplicates.
+- modifies pom.xml files in project tree to have same (latest) versions of jar files
 
 this is an example output
 ~~~
@@ -42,3 +44,51 @@ generates effective pom with all variables resolved, like
   <version>3.4.1</version>
 </dependency>
 ~~~
+
+
+## USAGE of artifact's updater:
+# Clone all repositories which are in pipeline
+~~~
+GitHelper.clone(Path.of("<location.of.cloned.projects>"), new String[]{
+    "git@github.com:user/project1.git",
+    "git@github.com:user/project2.git",
+})
+~~~
+# generate effective pom for projects
+~~~
+GitHelper.walkAndRunMavenCommands(Path.of("<location.of.cloned.projects>"));
+~~~
+# resolve and update poms
+~~~
+new DependencyVariableResolver().readPom(Path.of("<location.of.cloned.projects>"));
+~~~
+
+## USAGE of generating dependency tree
+# Clone all repositories which are in pipeline
+~~~
+GitHelper.clone(Path.of("<location.of.cloned.projects>"), new String[]{
+    "git@github.com:user/project1.git",
+    "git@github.com:user/project2.git",
+})
+~~~
+# generate effective pom for projects
+~~~
+GitHelper.walkAndRunMavenCommands(Path.of("<location.of.cloned.projects>"));
+~~~
+# build the tree for provided groupIds
+~~~
+Set<String> groupsToBuildTree = new HashSet<>();
+groupsToBuildTree.add("oap");
+groupsToBuildTree.add("org.jakarta");
+EffectivePomProcessor processor = new EffectivePomProcessor(groupsToBuildTree);
+processor.processEffectivePom( "<location.of.cloned.projects>/project1/effective.pom.txt" );
+processor.processEffectivePom( "<location.of.cloned.projects>/project2/effective.pom.txt" );
+...
+Map<String, SimpleDependencyNode> tree = processor.prepareResultingTree(new HashMap<>());
+tree.forEach( (k, v) -> {
+    System.out.println("********* " + k);
+    System.out.println(v.toStringWithChildren(0) + "\n\n");
+});
+~~~
+
+
