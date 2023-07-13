@@ -3,12 +3,15 @@ package oap.tools.maven.deptree.processors.helpers;
 import oap.tools.maven.deptree.processors.DependencyVariableResolver;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.xml.sax.SAXException;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Result;
 import javax.xml.transform.Source;
 import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerConfigurationException;
+import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
@@ -16,6 +19,8 @@ import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
+import java.io.Closeable;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -26,9 +31,15 @@ import java.util.regex.Pattern;
 import static oap.tools.maven.deptree.processors.DependencyVariableResolver.scanNodes;
 
 /**
- * This class takes a location of artifact and replaces its version with given version
+ * This class takes a location of artifact and replaces its version with given version.
+ * USAGE:
+ *  - openForModifications()
+ *  - replace()
+ *  ...
+ *  - replace()
+ *  - close()
  */
-public class ArtifactVersionReplacer {
+public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
     /**
      * If true the replacer will also leave original pom in .bak file
      */
@@ -37,6 +48,14 @@ public class ArtifactVersionReplacer {
      * If true the replacer will update pom minor version across with artifact version updating
      */
     private boolean updatePomMinorVersion = true;
+    private Document doc;
+    private XPath xpath;
+    private final Path pathToPom;
+    private boolean ready = false;
+
+    public ArtifactVersionReplacer(Path pathToPom) {
+        this.pathToPom = pathToPom;
+    }
 
     public static void main(String[] args) throws Exception {
         Location variable = new Location(
@@ -52,24 +71,37 @@ public class ArtifactVersionReplacer {
                 114,
                 TagWhere.VERSION
         );
-        new ArtifactVersionReplacer().replace("org.apache.maven.plugin-tools:maven-plugin-annotations:jar:3.4", variable, "3.9.0");
+        var replacer = new ArtifactVersionReplacer(variable.getPathToPom());
+        replacer.replace("org.apache.maven.plugin-tools:maven-plugin-annotations:jar:3.4", variable, "3.9.0");
+        replacer.close();
     }
 
-    public void replace(String artifact, Location location, String newVersion) throws Exception {
+    public synchronized void openForModifications() throws Exception {
+        if (ready) throw new IllegalArgumentException("You cannot call openForModifications twice");
         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
         DocumentBuilder db = dbf.newDocumentBuilder();
 
-        Document doc = db.parse(location.getPathToPom().toFile());
+        doc = db.parse(pathToPom.toFile());
         doc.setXmlStandalone(true);
         XPathFactory xpathFactory = XPathFactory.newInstance();
-        XPath xpath = xpathFactory.newXPath();
+        xpath = xpathFactory.newXPath();
+        ready = true;
+    }
+
+    public synchronized void replace(String artifact, Location location, String newVersion) {
+        if (!ready) throw new IllegalStateException("Call openForModifications first");
         scanNodes(doc, "version", node -> {
             if (updatePomMinorVersion && node.getParentNode().getNodeName().equals("project")) {
                 //modify minor version
                 String version = node.getTextContent().trim();
                 Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
                 if (!matcher.find()) {
-                    throw new IllegalArgumentException("Invalid project/version content for "+location.getPathToPom().toString());
+                    //<project>
+                    // <version>{$xxxvar}</version>
+                    //<properties>
+                    //<xxxvar>1.1.1-SNAPSHOT</xxxvar>
+                    System.err.println("self var linking in pom is not supported yet");
+                    return;
                 }
                 int verNumber = Integer.parseInt(matcher.group(2)) + 1;
                 version = matcher.group(1) + verNumber + matcher.group(3);
@@ -118,17 +150,26 @@ public class ArtifactVersionReplacer {
                 }
             });
         }
+    }
+
+    @Override
+    public synchronized void close() throws IOException {
+        if (!ready) throw new IllegalStateException("You have to call openForModifications first");
         if (leaveOriginalPom) {
             //copy original pom to .bak
-            Path copied = Paths.get(location.getPathToPom().toString() + ".bak");
-            Path originalPath = location.getPathToPom();
-            Files.copy(originalPath, copied, StandardCopyOption.REPLACE_EXISTING);
+            Path copied = Paths.get(pathToPom.toString() + ".bak");
+            Files.copy(pathToPom, copied, StandardCopyOption.REPLACE_EXISTING);
         }
         //write back pom.xml
-        Transformer transformer = TransformerFactory.newInstance().newTransformer();
-        Result output = new StreamResult(location.getPathToPom().toFile());
-        Source input = new DOMSource(doc);
-        transformer.transform(input, output);
+        try {
+            Transformer transformer = TransformerFactory.newInstance().newTransformer();
+            Result output = new StreamResult(pathToPom.toFile());
+            Source input = new DOMSource(doc);
+            transformer.transform(input, output);
+        } catch (TransformerException e) {
+            throw new IOException(e);
+        }
+        ready = false;
     }
 
     private String evaluateNode(XPath xpath, String expression, Element node) throws XPathExpressionException {

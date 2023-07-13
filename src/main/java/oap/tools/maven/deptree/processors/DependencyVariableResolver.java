@@ -3,8 +3,8 @@ package oap.tools.maven.deptree.processors;
 
 import oap.tools.maven.deptree.core.DependencyNode;
 import oap.tools.maven.deptree.processors.helpers.ArtifactVersionComparator;
+import oap.tools.maven.deptree.processors.helpers.ArtifactVersionReplacer;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
-import oap.tools.maven.deptree.processors.helpers.GitHelper;
 import oap.tools.maven.deptree.processors.helpers.Location;
 import oap.tools.maven.deptree.processors.helpers.TagWhere;
 import org.w3c.dom.Document;
@@ -307,6 +307,7 @@ public class DependencyVariableResolver {
                 value.forEach( loc -> System.out.println("Duplicated: " + key + " -> " + loc));
             }
         });
+        Map<String, List<Tripple>> modificationsByFile = new HashMap<>();
         System.out.println("====================== not latest artifacts ======================");
         locationsByArtifacts.forEach((key,value)->{
                 value.forEach( loc -> {
@@ -314,11 +315,37 @@ public class DependencyVariableResolver {
                     String version = latestVersionByArtifact.get(artifact[0]+":"+artifact[1]);
                     if( !key.split(":")[3].equals(version)) {
                         System.out.println("Update artifact: " + key + " to version "+version+" at " + loc);
+                        List<Tripple> locs = modificationsByFile.computeIfAbsent(loc.getPathToPom().toString(), k -> new ArrayList<>());
+                        Tripple tripple = new Tripple();
+                        tripple.newVersion = version;
+                        tripple.artifact = key;
+                        tripple.location = loc;
+                        locs.add(tripple);
                     }
-
                 });
         });
-
+        System.out.println("======================= updating artifacts =======================");
+        modificationsByFile.forEach((key,value) -> {
+            var replacer = new ArtifactVersionReplacer(Path.of(key));
+            try {
+                replacer.openForModifications();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+            value.forEach(t -> {
+                try {
+                    replacer.replace(t.artifact, t.location, t.newVersion);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            try {
+                replacer.close();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+            System.out.println("updated "+ key + " with " + value.size() + " modifications");
+        });
         System.out.println("===================== variables for artifacts ====================");
         locationsByArtifacts.forEach((key,value)->{
             if (key.contains("lombok")) {
@@ -335,6 +362,12 @@ public class DependencyVariableResolver {
         } catch (XPathExpressionException e) {
             throw new RuntimeException("Expression " + expression + " failed.", e);
         }
+    }
+
+    static class Tripple {
+        String artifact;
+        String newVersion;
+        Location location;
     }
 
     static class Tuple<T,V> {
