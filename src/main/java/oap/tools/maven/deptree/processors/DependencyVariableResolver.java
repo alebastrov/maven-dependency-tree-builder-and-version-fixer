@@ -4,6 +4,7 @@ package oap.tools.maven.deptree.processors;
 import oap.tools.maven.deptree.core.DependencyNode;
 import oap.tools.maven.deptree.processors.helpers.ArtifactVersionComparator;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+import oap.tools.maven.deptree.processors.helpers.GitHelper;
 import oap.tools.maven.deptree.processors.helpers.Location;
 import oap.tools.maven.deptree.processors.helpers.TagWhere;
 import org.w3c.dom.Document;
@@ -301,6 +302,22 @@ public class DependencyVariableResolver {
             System.out.println("Latest:\t" + key + ":" + value);
         });
         System.out.println("====================== duplicated artifacts ======================");
+        locationsByArtifacts.forEach((key,value)->{
+            if (value.size() > 1) {
+                value.forEach( loc -> System.out.println("Duplicated: " + key + " -> " + loc));
+            }
+        });
+        System.out.println("====================== not latest artifacts ======================");
+        locationsByArtifacts.forEach((key,value)->{
+                value.forEach( loc -> {
+                    String[] artifact = key.split(":");
+                    String version = latestVersionByArtifact.get(artifact[0]+":"+artifact[1]);
+                    if( !key.split(":")[3].equals(version)) {
+                        System.out.println("Update artifact: " + key + " to version "+version+" at " + loc);
+                    }
+
+                });
+        });
 
         System.out.println("===================== variables for artifacts ====================");
         locationsByArtifacts.forEach((key,value)->{
@@ -503,7 +520,7 @@ public class DependencyVariableResolver {
     }
 
     public static void main(String[] args) throws IOException {
-//        GitHelper.walkAndRunMavenCommands(Path.of("/Users/mac/tmp/checkoutTest/oap/"));
+//        GitHelper.walkAndRunMavenCommands(Path.of("/Users/mac/tmp/checkoutTest/"));
 
         DependencyVariableResolver resolver = new DependencyVariableResolver();
         resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/"));
