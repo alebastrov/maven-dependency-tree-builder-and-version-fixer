@@ -344,7 +344,7 @@ public class DependencyVariableResolver {
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
-            System.out.println("updated "+ key + " with " + value.size() + " modifications");
+            System.out.println("Updated "+ key + " with " + value.size() + " modifications");
         });
         System.out.println("===================== variables for artifacts ====================");
         locationsByArtifacts.forEach((key,value)->{
