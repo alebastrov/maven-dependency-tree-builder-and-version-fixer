@@ -23,6 +23,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,6 +52,8 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
     private XPath xpath;
     private final Path pathToPom;
     private boolean ready = false;
+
+    private Set<String> minorVersionOfProjectInPomModified = new HashSet<>();
 
     public ArtifactVersionReplacer(Path pathToPom) {
         this.pathToPom = pathToPom;
@@ -98,7 +102,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                     //   <version>{$xxxvar}</version>
                     //<properties>
                     //   <xxxvar>1.1.1-SNAPSHOT</xxxvar>
-                    replaceVariableInPropertiesWithIncrementing(version.replaceFirst("\\$\\{([^}]++)\\}", "$1"));
+                    replaceVariableInPropertiesWithIncrementing(getVariableName(version));
                     return;
                 }
                 int verNumber = Integer.parseInt(matcher.group(2)) + 1;
@@ -107,13 +111,23 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 return;
             }
             if (updatePomMinorVersion && node.getParentNode().getNodeName().equals("parent")) {
-                //<parent>
-                //    <groupId>oap</groupId>
-                //    <artifactId>oap-ws-parent</artifactId>
-                //    <version>${oap-ws.project.version}</version>
-                //</parent>
-                //go up to to find valid location
-                System.err.println("Modifying parent version via variable is not supported yet");
+                String version = null;
+                try {
+                    version = evaluateNode(xpath, "version/text()", node);
+                    String variableName = getVariableName(version);
+                    if (variableName == null) {
+                        //<parent>
+                        //    <groupId>oap</groupId>
+                        //    <artifactId>oap-ws-parent</artifactId>
+                        //    <version>12.1.2.4</version>
+                        //</parent>
+                        //we do not have to modify it
+                    } else {
+                        goUpAndIncrementMinorVersionInPomVariable(pathToPom, variableName);
+                    }
+                } catch (XPathExpressionException e) {
+                    throw new RuntimeException(e);
+                }
             }
         });
 
@@ -150,11 +164,62 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         }
     }
 
+    //<parent>
+    //    <groupId>oap</groupId>
+    //    <artifactId>oap-ws-parent</artifactId>
+    //    <version>${oap-ws.project.version}</version>
+    //</parent>
+    private void goUpAndIncrementMinorVersionInPomVariable(Path pathToPom, String variableName) {
+        if (pathToPom.toString().endsWith("pom.xml")) {
+            pathToPom = pathToPom.getParent();
+        }
+        var replacer = new ArtifactVersionReplacer(Path.of(pathToPom.getParent().toString()+"/pom.xml"));
+        try {
+            replacer.openForModifications();
+            replacer.replaceMinorVersion(variableName);
+            replacer.close();
+            if(replacer.minorVersionOfProjectInPomModified.isEmpty()) {
+                goUpAndIncrementMinorVersionInPomVariable(pathToPom.getParent(), variableName);
+            }
+            minorVersionOfProjectInPomModified.addAll(replacer.minorVersionOfProjectInPomModified);
+        } catch (Exception e) {
+            throw new RuntimeException("Cannot locate a variable " + variableName, e);
+        }
+    }
+
+
+//    <properties>
+//        <oap-ws.project.version>18.13.0.39</oap-ws.project.version>
+    private void replaceMinorVersion(String variableName) {
+        scanNodes(doc, variableName, propertyNode -> {
+            if (propertyNode.getParentNode().getNodeName().equals("properties")) {
+                String version = propertyNode.getTextContent().trim();
+                Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
+                if (!matcher.find()) {
+                    throw new RuntimeException("Unknown value: "+version+" in variable " + variableName + " in " + pathToPom);
+                }
+                int verNumber = Integer.parseInt(matcher.group(2)) + 1;
+                version = matcher.group(1) + verNumber + matcher.group(3);
+                if (!minorVersionOfProjectInPomModified.add(pathToPom.toString())) return;
+                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version);
+                propertyNode.setTextContent(version);
+            }
+        });
+    }
+
+    private String getVariableName(String version) {
+        if (version.startsWith("${") && version.endsWith("}")) {
+            return version.replaceFirst("\\$\\{([^}]++)\\}", "$1");
+        }
+        return null;
+    }
+
     private void replaceVariableInPropertiesWithIncrementing(String variableName) {
         NodeList dependencies = null;
         try {
             dependencies = (NodeList) xpath.compile("/project/properties/"+variableName).evaluate(doc, XPathConstants.NODESET);
             scanNodes(dependencies, propertyNode -> {
+                if (!minorVersionOfProjectInPomModified.add(pathToPom.toString())) return;
                 String version = propertyNode.getTextContent().trim();
                 Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
                 if (!matcher.find()) {
@@ -164,6 +229,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 version = matcher.group(1) + verNumber + matcher.group(3);
                 System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version);
                 propertyNode.setTextContent(version);
+
             });
         } catch (XPathExpressionException e) {
             throw new RuntimeException(e);
