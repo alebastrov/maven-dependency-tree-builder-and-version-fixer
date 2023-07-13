@@ -2,6 +2,7 @@ package oap.tools.maven.deptree.processors;
 
 
 import oap.tools.maven.deptree.core.DependencyNode;
+import oap.tools.maven.deptree.processors.helpers.ArtifactVersionComparator;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
 import oap.tools.maven.deptree.processors.helpers.Location;
 import oap.tools.maven.deptree.processors.helpers.TagWhere;
@@ -82,6 +83,7 @@ import java.util.regex.Pattern;
 public class DependencyVariableResolver {
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
+    private Map<String, String> latestVersionByArtifact = new TreeMap<>();
 
     /**
      * Returns all locations of given artifact in form 'groupId:artifactId:jar:version'
@@ -155,15 +157,12 @@ public class DependencyVariableResolver {
 
             String groupId = (String) xpath.compile("/project/groupId/text()").evaluate(doc, XPathConstants.STRING);
             String artifactId = (String) xpath.compile("/project/artifactId/text()").evaluate(doc, XPathConstants.STRING);
-
             if (groupId.isEmpty()) {
                 groupId = (String) xpath.compile("/project/parent/groupId/text()").evaluate(doc, XPathConstants.STRING);
             }
             if (artifactId.isEmpty()) {
                 artifactId = (String) xpath.compile("/project/parent/artifactId/text()").evaluate(doc, XPathConstants.STRING);
             }
-
-
             scanNodes(doc, "project", elementProject -> {
 
                 scanNodes(elementProject, "properties", elementProperties -> {
@@ -181,7 +180,7 @@ public class DependencyVariableResolver {
             artifactsToFiles.put(groupId+":"+artifactId, pomFilePath);
             readPropertiesUpToRoot(variables, new File(pomPath).getParent(), artifactsToFiles);
         } catch (Exception ex){
-
+            throw new RuntimeException( ex );
         }
     }
 
@@ -283,6 +282,26 @@ public class DependencyVariableResolver {
             }
             locationsByArtifacts.put(key, uniqueLocations);
         });
+        //collect versions of artifact
+        Map<String, List<String>> versionsByArtifact = new HashMap<>();
+        locationsByArtifacts.forEach((key,value) -> {
+            String[] artifact = key.split(":");
+            List<String> versions = versionsByArtifact.computeIfAbsent(artifact[0] + ":" + artifact[1], k -> new ArrayList<>());
+            versions.add(artifact[3]);
+        });
+        //collect latest versions
+        versionsByArtifact.forEach((key,value) -> {
+            if (!value.isEmpty()) {
+                value.sort(ArtifactVersionComparator.getInstance());
+                latestVersionByArtifact.put(key, value.get(value.size() - 1));
+            }
+        });
+        System.out.println("======================= latest artifacts ========================");
+        latestVersionByArtifact.forEach((key,value) -> {
+            System.out.println("Latest:\t" + key + ":" + value);
+        });
+        System.out.println("====================== duplicated artifacts ======================");
+
         System.out.println("===================== variables for artifacts ====================");
         locationsByArtifacts.forEach((key,value)->{
             if (key.contains("lombok")) {
@@ -489,9 +508,9 @@ public class DependencyVariableResolver {
         DependencyVariableResolver resolver = new DependencyVariableResolver();
         resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/"));
 
-        resolver.forGroupAndArtifact("", (key,value)->{
-            System.err.println(key + " -> " + value);
-        });
+//        resolver.forGroupAndArtifact("", (key,value)->{
+//            System.err.println(key + " -> " + value);
+//        });
     }
 
 }

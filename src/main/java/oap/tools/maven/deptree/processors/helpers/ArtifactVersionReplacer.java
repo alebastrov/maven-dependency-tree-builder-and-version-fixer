@@ -16,23 +16,12 @@ import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
-import java.io.BufferedReader;
-import java.io.FileInputStream;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static oap.tools.maven.deptree.processors.DependencyVariableResolver.scanNodes;
 
 /**
- * This class takes a location of artifact and replaces it version with given version
+ * This class takes a location of artifact and replaces its version with given version
  */
 public class ArtifactVersionReplacer {
 
@@ -58,8 +47,6 @@ public class ArtifactVersionReplacer {
         DocumentBuilder db = dbf.newDocumentBuilder();
 
         Document doc = db.parse(location.getPathToPom().toFile());
-//        Element document = doc.getDocumentElement();
-//        document.normalize();
         XPathFactory xpathFactory = XPathFactory.newInstance();
         XPath xpath = xpathFactory.newXPath();
 
