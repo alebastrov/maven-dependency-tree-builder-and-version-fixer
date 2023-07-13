@@ -197,6 +197,10 @@ public class DependencyVariableResolver {
         Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if(file.toString().contains("/target/") || file.toString().contains("/src/")){
+                    System.out.println("Skipping effective pom.xml file for " + file.toString());
+                    return FileVisitResult.CONTINUE;
+                }
                 if (file.toString().endsWith("effective.pom.txt")) {
                     System.out.println("Reading effective pom.xml file for " + file.toString());
 
@@ -325,8 +329,10 @@ public class DependencyVariableResolver {
                 });
         });
         System.out.println("======================= updating artifacts =======================");
+        Set<String> modifiedPomMinorVersions = new HashSet<>();
         modificationsByFile.forEach((key,value) -> {
             var replacer = new ArtifactVersionReplacer(Path.of(key));
+            replacer.minorVersionOfProjectInPomModified = modifiedPomMinorVersions;
             try {
                 replacer.openForModifications();
             } catch (Exception e) {

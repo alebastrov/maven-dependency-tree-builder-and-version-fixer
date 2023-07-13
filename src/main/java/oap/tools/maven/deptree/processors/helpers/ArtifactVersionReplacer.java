@@ -53,7 +53,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
     private final Path pathToPom;
     private boolean ready = false;
 
-    private Set<String> minorVersionOfProjectInPomModified = new HashSet<>();
+    public Set<String> minorVersionOfProjectInPomModified = new HashSet<>();
 
     public ArtifactVersionReplacer(Path pathToPom) {
         this.pathToPom = pathToPom;
@@ -175,13 +175,13 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         }
         var replacer = new ArtifactVersionReplacer(Path.of(pathToPom.getParent().toString()+"/pom.xml"));
         try {
+            replacer.minorVersionOfProjectInPomModified = minorVersionOfProjectInPomModified;
             replacer.openForModifications();
             replacer.replaceMinorVersion(variableName);
             replacer.close();
             if(replacer.minorVersionOfProjectInPomModified.isEmpty()) {
                 goUpAndIncrementMinorVersionInPomVariable(pathToPom.getParent(), variableName);
             }
-            minorVersionOfProjectInPomModified.addAll(replacer.minorVersionOfProjectInPomModified);
         } catch (Exception e) {
             throw new RuntimeException("Cannot locate a variable " + variableName, e);
         }
@@ -201,7 +201,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 int verNumber = Integer.parseInt(matcher.group(2)) + 1;
                 version = matcher.group(1) + verNumber + matcher.group(3);
                 if (!minorVersionOfProjectInPomModified.add(pathToPom.toString())) return;
-                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version);
+                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version + " *1");
                 propertyNode.setTextContent(version);
             }
         });
@@ -227,7 +227,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 }
                 int verNumber = Integer.parseInt(matcher.group(2)) + 1;
                 version = matcher.group(1) + verNumber + matcher.group(3);
-                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version);
+                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version + " *2");
                 propertyNode.setTextContent(version);
 
             });

@@ -1,20 +1,17 @@
 package oap.tools.maven.deptree;
 
 
-import oap.tools.maven.deptree.processors.DependencyProcessor;
 import oap.tools.maven.deptree.processors.EffectivePomProcessor;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
-import oap.tools.maven.deptree.processors.helpers.GitHelper;
 import oap.tools.maven.deptree.processors.helpers.SimpleDependencyNode;
 
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-public class Main {
+public class GenerateDependencyTree {
 
     public static void main(String[] args) throws Exception {
 //        if (args.length == 0) {

@@ -49,7 +49,7 @@ public class GitHelper {
         Files.walkFileTree(targetDirectory, new SimpleFileVisitor<>(){
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                if (file.toString().endsWith("pom.xml")) {
+                if (file.toString().endsWith("/pom.xml")) {
                     System.out.println("Generating needed files for " + file.toString());
                     //run mvn dependency:tree > dependency.pom.txt
                     //run mvn help:effective-pom -Dverbose > effective.pom.txt

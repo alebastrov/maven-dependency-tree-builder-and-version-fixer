@@ -52,7 +52,7 @@ generates effective pom with all variables resolved, like
 GitHelper.clone(Path.of("<location.of.cloned.projects>"), new String[]{
     "git@github.com:user/project1.git",
     "git@github.com:user/project2.git",
-})
+});
 ~~~
 # generate effective pom for projects
 ~~~
