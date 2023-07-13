@@ -355,7 +355,7 @@ public class DependencyVariableResolver {
         System.out.println("=============================== done =============================");
     }
 
-    private String getTextFromXpath(XPath xpath, String expression, Element root) {
+    public static String getTextFromXpath(XPath xpath, String expression, Element root) {
         try {
             String evaluated = (String) xpath.compile(expression).evaluate(root, XPathConstants.STRING);
             return evaluated.trim();

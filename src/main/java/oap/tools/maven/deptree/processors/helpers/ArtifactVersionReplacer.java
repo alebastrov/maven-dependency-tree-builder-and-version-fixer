@@ -1,16 +1,14 @@
 package oap.tools.maven.deptree.processors.helpers;
 
-import oap.tools.maven.deptree.processors.DependencyVariableResolver;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
-import org.xml.sax.SAXException;
+import org.w3c.dom.NodeList;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Result;
 import javax.xml.transform.Source;
 import javax.xml.transform.Transformer;
-import javax.xml.transform.TransformerConfigurationException;
 import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
@@ -97,10 +95,10 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
                 if (!matcher.find()) {
                     //<project>
-                    // <version>{$xxxvar}</version>
+                    //   <version>{$xxxvar}</version>
                     //<properties>
-                    //<xxxvar>1.1.1-SNAPSHOT</xxxvar>
-                    System.err.println("self var linking in pom is not supported yet");
+                    //   <xxxvar>1.1.1-SNAPSHOT</xxxvar>
+                    replaceVariableInPropertiesWithIncrementing(version.replaceFirst("\\$\\{([^}]++)\\}", "$1"));
                     return;
                 }
                 int verNumber = Integer.parseInt(matcher.group(2)) + 1;
@@ -149,6 +147,26 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                     node.setTextContent(newVersion);
                 }
             });
+        }
+    }
+
+    private void replaceVariableInPropertiesWithIncrementing(String variableName) {
+        NodeList dependencies = null;
+        try {
+            dependencies = (NodeList) xpath.compile("/project/properties/"+variableName).evaluate(doc, XPathConstants.NODESET);
+            scanNodes(dependencies, propertyNode -> {
+                String version = propertyNode.getTextContent().trim();
+                Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
+                if (!matcher.find()) {
+                    throw new RuntimeException("Unknown state.... for "+variableName+" in " + pathToPom.toString());
+                }
+                int verNumber = Integer.parseInt(matcher.group(2)) + 1;
+                version = matcher.group(1) + verNumber + matcher.group(3);
+                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version);
+                propertyNode.setTextContent(version);
+            });
+        } catch (XPathExpressionException e) {
+            throw new RuntimeException(e);
         }
     }
 
