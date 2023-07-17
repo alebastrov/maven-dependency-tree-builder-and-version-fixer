@@ -134,6 +134,12 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         });
         if (location == null) return result[0];
 
+        replaceVersionForDependency(artifact, location, newVersion);
+        return result[0];
+    }
+
+    Element replaceVersionForDependency(String artifact, Location location, String newVersion) {
+        Element[] result = new Element[1];
         if (location.getWhere() == TagWhere.VERSION) {
             //look for <dependencies>...<dependency>....<version>XXXX</version>
             scanNodes(doc, "version", node -> {
@@ -148,6 +154,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                             scanNodes(node.getParentNode().getChildNodes(), nodeToReplace->{
                                 if (nodeToReplace.getNodeName().equals("version")) {
                                     nodeToReplace.setTextContent(newVersion);
+                                    result[0] = nodeToReplace;
                                 }
                             });
                         }
@@ -162,6 +169,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 //check parent is <properties>
                 if(node.getParentNode().getNodeName().equals("properties")) {
                     node.setTextContent(newVersion);
+                    result[0] = node;
                 }
             });
         }
@@ -234,8 +242,9 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         return null;
     }
 
-    private void replaceVariableInPropertiesWithIncrementing(String variableName) {
+    Element replaceVariableInPropertiesWithIncrementing(String variableName) {
         NodeList dependencies = null;
+        Element[] result = new Element[1];
         try {
             dependencies = (NodeList) xpath.compile("/project/properties/"+variableName).evaluate(doc, XPathConstants.NODESET);
             scanNodes(dependencies, propertyNode -> {
@@ -249,11 +258,12 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 version = matcher.group(1) + verNumber + matcher.group(3);
                 System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version + " *2");
                 propertyNode.setTextContent(version);
-
+                result[0] = propertyNode;
             });
         } catch (XPathExpressionException e) {
             throw new RuntimeException(e);
         }
+        return result[0];
     }
 
     @Override
@@ -278,13 +288,5 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
 
     private String evaluateNode(XPath xpath, String expression, Element node) throws XPathExpressionException {
         return (String) xpath.compile(expression).evaluate(node.getParentNode(), XPathConstants.STRING);
-    }
-
-    Document getDoc() {
-        return doc;
-    }
-
-    Path getPathToPom() {
-        return pathToPom;
     }
 }

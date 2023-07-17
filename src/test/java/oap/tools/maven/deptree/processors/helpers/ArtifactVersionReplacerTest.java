@@ -58,6 +58,42 @@ public class ArtifactVersionReplacerTest {
     }
 
     @Test
+    public void replaceMinorVersionInParentProjectVariable2() throws Exception {
+        var replacer = spy(new ArtifactVersionReplacer(pathOfTestResource( getClass(), "pom5.xml" )));
+        doNothing().when(replacer).close();
+        doNothing().when(replacer).closeInnerReplacer(any(ArtifactVersionReplacer.class));
+
+        replacer.openForModifications();
+        Element found = replacer.replace( "oap:oap-test:1.9", null, null);
+        assertThat(found).isNotNull();
+        assertThat(found.getTextContent()).isEqualTo("0.0.100");
+    }
+
+    @Test
+    public void replaceVariableInPropertiesWithIncrementing() throws Exception {
+        var replacer = spy(new ArtifactVersionReplacer(pathOfTestResource( getClass(), "pom6.xml" )));
+        doNothing().when(replacer).close();
+        doNothing().when(replacer).closeInnerReplacer(any(ArtifactVersionReplacer.class));
+
+        replacer.openForModifications();
+        Element found = replacer.replaceVariableInPropertiesWithIncrementing("another.variable");
+
+        assertThat(found).isNotNull();
+        assertThat(found.getTextContent()).isEqualTo("1.4.3-build-1013");
+    }
+
+    @Test
+    public void doNotReplaceMinorVersionInParentProjectVariable3() throws Exception {
+        var replacer = spy(new ArtifactVersionReplacer(pathOfTestResource( getClass(), "pom6.xml" )));
+        doNothing().when(replacer).close();
+        doNothing().when(replacer).closeInnerReplacer(any(ArtifactVersionReplacer.class));
+
+        replacer.openForModifications();
+        Element found = replacer.replace( "oap:oap-test:1.9", null, null);
+        assertThat(found).isNull();
+    }
+
+    @Test
     public void replaceMinorVersionInVariableInVersion() throws Exception {
         ArtifactVersionReplacer replacer = new ArtifactVersionReplacer(pathOfTestResource( getClass(), "pom4.xml" ));
         replacer.openForModifications();
