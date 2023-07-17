@@ -38,6 +38,9 @@
     <properties>
         <maven.compiler.source>18</maven.compiler.source>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <not-used>
+            not used at all
+        </not-used>
     </properties>
 
     <dependencies>

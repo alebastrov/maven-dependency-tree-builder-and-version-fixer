@@ -85,6 +85,7 @@ public class DependencyVariableResolver {
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
     private Map<String, String> latestVersionByArtifact = new TreeMap<>();
+    private Set<String> processed = new HashSet<>();
 
     /**
      * Returns all locations of given artifact in form 'groupId:artifactId:jar:version'
@@ -164,8 +165,8 @@ public class DependencyVariableResolver {
             if (artifactId.isEmpty()) {
                 artifactId = (String) xpath.compile("/project/parent/artifactId/text()").evaluate(doc, XPathConstants.STRING);
             }
+            if (!processed.add( groupId + ":" + artifactId)) return;
             scanNodes(doc, "project", elementProject -> {
-
                 scanNodes(elementProject, "properties", elementProperties -> {
                     Set<EffectivePomProperty> vars = variables.computeIfAbsent(pomFilePath, k -> new LinkedHashSet<>());
                     scanNodes(elementProperties, null, property -> {
@@ -176,7 +177,6 @@ public class DependencyVariableResolver {
                         vars.add(prop);
                     });
                 });
-
             });
             artifactsToFiles.put(groupId+":"+artifactId, pomFilePath);
             readPropertiesUpToRoot(variables, new File(pomPath).getParent(), artifactsToFiles);
