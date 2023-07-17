@@ -90,8 +90,9 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         ready = true;
     }
 
-    public synchronized void replace(String artifact, Location location, String newVersion) {
+    public synchronized Element replace(String artifact, Location location, String newVersion) {
         if (!ready) throw new IllegalStateException("Call openForModifications first");
+        Element[] result = new Element[1];
         scanNodes(doc, "version", node -> {
             if (updatePomMinorVersion && node.getParentNode().getNodeName().equals("project")) {
                 //modify minor version
@@ -108,6 +109,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 int verNumber = Integer.parseInt(matcher.group(2)) + 1;
                 version = matcher.group(1) + verNumber + matcher.group(3);
                 node.setTextContent(version);
+                result[0] = node;
                 return;
             }
             if (updatePomMinorVersion && node.getParentNode().getNodeName().equals("parent")) {
@@ -123,13 +125,14 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                         //</parent>
                         //we do not have to modify it
                     } else {
-                        goUpAndIncrementMinorVersionInPomVariable(pathToPom, variableName);
+                        result[0] = goUpAndIncrementMinorVersionInPomVariable(pathToPom, variableName);
                     }
                 } catch (XPathExpressionException e) {
                     throw new RuntimeException(e);
                 }
             }
         });
+        if (location == null) return result[0];
 
         if (location.getWhere() == TagWhere.VERSION) {
             //look for <dependencies>...<dependency>....<version>XXXX</version>
@@ -162,6 +165,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 }
             });
         }
+        return result[0];
     }
 
     //<parent>
@@ -169,45 +173,61 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
     //    <artifactId>oap-ws-parent</artifactId>
     //    <version>${oap-ws.project.version}</version>
     //</parent>
-    private void goUpAndIncrementMinorVersionInPomVariable(Path pathToPom, String variableName) {
+    private Element goUpAndIncrementMinorVersionInPomVariable(Path pathToPom, String variableName) {
         if (pathToPom.toString().endsWith("pom.xml")) {
             pathToPom = pathToPom.getParent();
         }
-        var replacer = new ArtifactVersionReplacer(Path.of(pathToPom.getParent().toString()+"/pom.xml"));
+        var replacer = createParentReplacer(pathToPom);
+        Element result = null;
         try {
             replacer.minorVersionOfProjectInPomModified = minorVersionOfProjectInPomModified;
             replacer.openForModifications();
-            replacer.replaceMinorVersion(variableName);
-            replacer.close();
+            result = replacer.replaceMinorVersion(variableName);
+            closeInnerReplacer(replacer);
             if(replacer.minorVersionOfProjectInPomModified.isEmpty()) {
-                goUpAndIncrementMinorVersionInPomVariable(pathToPom.getParent(), variableName);
+                result = goUpAndIncrementMinorVersionInPomVariable(pathToPom.getParent(), variableName);
             }
+            return result;
         } catch (Exception e) {
             throw new RuntimeException("Cannot locate a variable " + variableName, e);
         }
     }
 
+    void closeInnerReplacer(ArtifactVersionReplacer replacer) throws IOException {
+        replacer.close();
+    }
 
-//    <properties>
-//        <oap-ws.project.version>18.13.0.39</oap-ws.project.version>
-    private void replaceMinorVersion(String variableName) {
+    ArtifactVersionReplacer createParentReplacer(Path pathToPom) {
+        return new ArtifactVersionReplacer(getParentPomPath(pathToPom));
+    }
+
+    Path getParentPomPath(Path pathToPom) {
+        return Path.of(pathToPom.getParent().toString() + "/pom.xml");
+    }
+
+    Element replaceMinorVersion(String variableName) {
+        if (!updatePomMinorVersion) return null;
+        Element[] result = new Element[1];
+        //replace in project/properties/xxxVariable
         scanNodes(doc, variableName, propertyNode -> {
             if (propertyNode.getParentNode().getNodeName().equals("properties")) {
                 String version = propertyNode.getTextContent().trim();
                 Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
                 if (!matcher.find()) {
-                    throw new RuntimeException("Unknown value: "+version+" in variable " + variableName + " in " + pathToPom);
+                    throw new RuntimeException("Unknown value: " + version + " in variable " + variableName + " in " + pathToPom);
                 }
                 int verNumber = Integer.parseInt(matcher.group(2)) + 1;
                 version = matcher.group(1) + verNumber + matcher.group(3);
                 if (!minorVersionOfProjectInPomModified.add(pathToPom.toString())) return;
                 System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version + " *1");
                 propertyNode.setTextContent(version);
+                result[0] = propertyNode;
             }
         });
+        return result[0];
     }
 
-    private String getVariableName(String version) {
+    String getVariableName(String version) {
         if (version.startsWith("${") && version.endsWith("}")) {
             return version.replaceFirst("\\$\\{([^}]++)\\}", "$1");
         }
@@ -258,5 +278,13 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
 
     private String evaluateNode(XPath xpath, String expression, Element node) throws XPathExpressionException {
         return (String) xpath.compile(expression).evaluate(node.getParentNode(), XPathConstants.STRING);
+    }
+
+    Document getDoc() {
+        return doc;
+    }
+
+    Path getPathToPom() {
+        return pathToPom;
     }
 }
