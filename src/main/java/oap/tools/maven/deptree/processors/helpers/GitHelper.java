@@ -20,8 +20,12 @@ public class GitHelper {
 
     public static void main(String[] args) throws Exception {
         Path path = Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/pom.xml");
+        runGitFetch(path);
+        runGitCheckoutBranch(path, "master");
+        runGitDeleteBranch(path, "pom-update-18072023");
         runGitCreateBranch(path, "pom-update-18072023");
         runGitCommit(path, "bumping new versions");
+        runGitPush(path, "pom-update-18072023");
     }
 
     public static void walkAndRunMavenCommands(Path targetDirectory) throws IOException {
@@ -85,13 +89,12 @@ public class GitHelper {
         }
     }
 
-    private static void runGitCreateBranch(Path path, String branchName) throws IOException {
-        Objects.requireNonNull(branchName);
+    private static void runGitFetch(Path path) throws IOException {
         File directory = path.toFile().getParentFile();
         if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
         Process process = null;
         try {
-            String[] command = {"git", "checkout", "-b", branchName};
+            String[] command = {"git", "fetch", "-p"};
             process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
                     .directory(directory)
@@ -101,13 +104,77 @@ public class GitHelper {
         }
     }
 
-    private static void runGitCommit(Path path, String message) throws IOException {
-        Objects.requireNonNull(message);
-        File directory = path.toFile().getParentFile();
+    public static void runGitCheckoutBranch(Path path, String branchName) throws IOException {
+        Objects.requireNonNull(branchName);
+        File directory = path.toFile();
         if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
         Process process = null;
         try {
-            String[] command = {"git", "commit", "-a", "-m", message};
+            String[] command = {"git", "checkout", branchName};
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .directory(directory)
+                    .start();
+            String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    .lines()
+                    .collect(Collectors.joining("\n"));
+            System.out.println("GIT CHECKOUT " + branchName + ":\n" + text);
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    public static void runGitDeleteBranch(Path path, String branchName) throws IOException {
+        Objects.requireNonNull(branchName);
+        if (branchName.equals("master") || branchName.startsWith("dev")) {
+            System.out.println("Branch " + branchName + " is protected!");
+            return;
+        }
+        File directory = path.toFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        Process process = null;
+        try {
+            String[] command = {"git", "branch", "-D", branchName};
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .directory(directory)
+                    .start();
+            String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    .lines()
+                    .collect(Collectors.joining("\n"));
+            System.out.println("GIT DELETE " + branchName + ":\n" + text);
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    public static void runGitCreateBranch(Path path, String branchName) throws IOException {
+        Objects.requireNonNull(branchName);
+        File directory = path.toFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        Process process = null;
+        try {
+            String[] command = {"git", "checkout", "-b", branchName};
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .directory(directory)
+                    .start();
+            String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    .lines()
+                    .collect(Collectors.joining("\n"));
+            System.out.println("GIT CREATE " + branchName + ":\n" + text);
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    public static void runGitCommit(Path path, String message) throws IOException {
+        Objects.requireNonNull(message);
+        File directory = path.toFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        Process process = null;
+        try {
+            String[] command = {"git", "commit", "-a", "-m", "\"" + message + "\""};
             process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
                     .directory(directory)
@@ -116,7 +183,28 @@ public class GitHelper {
             String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
                     .lines()
                     .collect(Collectors.joining("\n"));
-            System.out.println(text);
+            System.out.println("GIT COMMIT:\n" + text);
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    public static void runGitPush(Path path, String branchName) throws IOException {
+        Objects.requireNonNull(branchName);
+        File directory = path.toFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        Process process = null;
+        try {
+            String[] command = {"git", "push", "-u", "origin", branchName};
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .directory(directory)
+                    .start();
+
+            String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    .lines()
+                    .collect(Collectors.joining("\n"));
+            System.out.println("GIT PUSH " + branchName + ":\n" + text);
         } finally {
             if (process != null) process.destroy();
         }

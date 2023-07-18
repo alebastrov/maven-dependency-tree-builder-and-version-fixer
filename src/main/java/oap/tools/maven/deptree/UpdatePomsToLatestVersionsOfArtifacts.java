@@ -5,11 +5,17 @@ import oap.tools.maven.deptree.processors.DependencyVariableResolver;
 
 import java.nio.file.Path;
 
+import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitCheckoutBranch;
+import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitCommit;
+import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitCreateBranch;
+import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitDeleteBranch;
+import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitPush;
+
 public class UpdatePomsToLatestVersionsOfArtifacts {
 
     public static void main(String[] args) throws Exception {
-        Path path = Path.of("/Users/mac/tmp/checkoutTest/");
-//        GitHelper.clone(path, new String[]{
+        Path gitPath = Path.of("/Users/mac/tmp/checkoutTest/");
+//        GitHelper.clone(gitPath, new String[]{
 //                "git@github.com:oaplatform/oap-aerospike.git",
 //                "git@github.com:oaplatform/oap-logstream.git",
 //                "git@github.com:oaplatform/oap-mail.git",
@@ -21,7 +27,21 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
 //                "git@github.com:oaplatform/oap.git"
 //        });
 //        GitHelper.walkAndRunMavenCommands(path);
-        new DependencyVariableResolver().readAndModifyPoms(path);
+        for (String folder : gitPath.toFile().list()) {
+            Path path = Path.of(gitPath + "/" + folder + "/");
+            if (path.toFile().isFile()) continue;
+            runGitCheckoutBranch(path, "master");
+            runGitDeleteBranch(path, "pom-update-18072023");
+            runGitCreateBranch(path, "pom-update-18072023");
+        }
+        var resolver = new DependencyVariableResolver();
+        resolver.readAndModifyPoms(gitPath);
+        for (String folder : gitPath.toFile().list()) {
+            Path path = Path.of(gitPath + "/" + folder + "/");
+            if (path.toFile().isFile()) continue;
+            runGitCommit(path, "bumping new versions");
+            runGitPush(path, "pom-update-18072023");
+        }
     }
 
 }
