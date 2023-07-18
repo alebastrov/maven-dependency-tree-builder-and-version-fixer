@@ -1,17 +1,28 @@
 package oap.tools.maven.deptree.processors;
 
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
+import oap.tools.maven.deptree.processors.helpers.Location;
+import oap.tools.maven.deptree.processors.helpers.TagWhere;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Spy;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doNothing;
 
+@ExtendWith(MockitoExtension.class)
 public class DependencyVariableResolverTest {
+    @Spy
     private DependencyVariableResolver resolver = new DependencyVariableResolver();
 
     @Test
@@ -42,6 +53,55 @@ public class DependencyVariableResolverTest {
                 );
             }
         });
+    }
+
+    @Test
+    public void getArtifact1() {
+        Path path = pathOfTestResource(getClass(), "/oap/oap-alert-slack/pom.xml");
+        var loc = resolver.getArtifact("oap:oap-alert-slack:${oap.project.version}, line 44", path, 44);
+
+        assertThat(loc.getPathToPom()).isEqualTo(path);
+        assertThat(loc.getLineNumber()).isEqualTo(44);
+        assertThat(loc.getVariableName()).isNull();
+        assertThat(loc.getWhere()).isEqualTo(TagWhere.VARIABLE);
+    }
+
+    @Test
+    public void getArtifact2() {
+        Path path = pathOfTestResource(getClass(), "/oap/oap-alert-slack/pom.xml");
+        var loc = resolver.getArtifact("oap:oap-alert-slack:16.11.2, line 7", path, 7);
+
+        assertThat(loc.getPathToPom()).isEqualTo(path);
+        assertThat(loc.getLineNumber()).isEqualTo(7);
+        assertThat(loc.getVariableName()).isNull();
+        assertThat(loc.getWhere()).isEqualTo(TagWhere.VERSION);
+    }
+
+    @Test
+    public void testReadPoms() throws IOException {
+        doNothing().when(resolver).modifyPomWithUpdatedVersions(anyMap());
+
+        resolver.readAndModifyPoms(pathOfTestResource(getClass(), "/oap/oap-alert-slack/effective.pom.txt").getParent());
+
+        Map<String, String> latest = resolver.getLatestVersionByArtifact();
+        assertThat(latest).hasSize(4);
+        assertThat(latest.get("com.github.flowctrl:slack-api")).isEqualTo("v1.2.0.RELEASE");
+        assertThat(latest.get("oap:oap-stdlib")).isEqualTo("18.11.5.24");
+        assertThat(latest.get("org.projectlombok:lombok")).isEqualTo("1.18.28");
+        assertThat(latest.get("org.slf4j:slf4j-api")).isEqualTo("2.0.7");
+
+        assertThat(resolver.getAlreadyProcessed()).hasSize(1);
+        assertThat(resolver.getAlreadyProcessed().toArray(new String[0])[0]).endsWith("/oap/oap-alert-slack/effective.pom.txt");
+
+        assertThat(resolver.getProcessedArtifacts()).hasSize(2);
+        assertThat(resolver.getProcessedArtifacts()).contains("oap:oap", "oap:oap-alert-slack");
+
+        assertThat(resolver.getLocationsByArtifacts()).hasSize(4);
+        assertThat(resolver.getLocationsByArtifacts().get("oap:oap-stdlib:jar:18.11.5.24")).hasSize(0);
+        List<Location> actual = new ArrayList<>(resolver.getLocationsByArtifacts().get("org.projectlombok:lombok:jar:1.18.28"));
+        assertThat(actual).hasSize(1);
+        assertThat(actual.get(0).getVariableName()).isEqualTo("oap.deps.lombok.version");
+        assertThat(actual.get(0).getWhere()).isEqualTo(TagWhere.VARIABLE);
     }
 
     public static Path pathOfTestResource(Class<?> contextClass, String resource ) {

@@ -41,7 +41,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -82,10 +81,13 @@ import java.util.regex.Pattern;
  * USAGE: Just run 'readPom(root)' method. then call 'resolve(artifact)'
  */
 public class DependencyVariableResolver {
+    private static final Pattern VALID_XML_TAG = Pattern.compile("\\s*+<([^>]++)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
+    private XPathFactory xpathFactory = XPathFactory.newInstance();
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
     private Map<String, String> latestVersionByArtifact = new TreeMap<>();
-    private Set<String> processed = new HashSet<>();
+    private Set<String> processedArtifacts = new HashSet<>();
+    private Set<String> alreadyProcessed = new HashSet<>();
 
     /**
      * Returns all locations of given artifact in form 'groupId:artifactId:jar:version'
@@ -94,30 +96,6 @@ public class DependencyVariableResolver {
      */
     public Set<Location> resolve(String artifact) {
         return locationsByArtifacts.get(artifact);
-    }
-
-    /**
-     * Walks through artifact with given "groupId:artifactId" and consumes each
-     * @param groupAndArtifact
-     * @param consumer
-     */
-    public ConsumeResult forGroupAndArtifact(String groupAndArtifact, BiConsumer<String, Location> consumer) {
-        ConsumeResult[] result = new ConsumeResult[1];
-        result[0] = ConsumeResult.NOT_FOUND;
-        TreeMap<String, Set<Location>> sortedMap = new TreeMap<>();
-        sortedMap.putAll( locationsByArtifacts );
-        sortedMap.forEach( (key, value) -> {
-            if (key.startsWith(groupAndArtifact)) {
-                result[0] = ConsumeResult.CONSUMED;
-                if (value.isEmpty()) result[0] = ConsumeResult.EMPTY;
-                else value.forEach( loc -> consumer.accept(key, loc));
-            }
-        });
-        return result[0];
-    }
-
-    public static enum ConsumeResult {
-        CONSUMED, EMPTY, NOT_FOUND;
     }
 
     /**
@@ -154,7 +132,6 @@ public class DependencyVariableResolver {
             Element document = doc.getDocumentElement();
             document.normalize();
 
-            XPathFactory xpathFactory = XPathFactory.newInstance();
             XPath xpath = xpathFactory.newXPath();
 
             String groupId = (String) xpath.compile("/project/groupId/text()").evaluate(doc, XPathConstants.STRING);
@@ -165,7 +142,7 @@ public class DependencyVariableResolver {
             if (artifactId.isEmpty()) {
                 artifactId = (String) xpath.compile("/project/parent/artifactId/text()").evaluate(doc, XPathConstants.STRING);
             }
-            if (!processed.add( groupId + ":" + artifactId)) return;
+            if (!processedArtifacts.add( groupId + ":" + artifactId)) return;
             scanNodes(doc, "project", elementProject -> {
                 scanNodes(elementProject, "properties", elementProperties -> {
                     Set<EffectivePomProperty> vars = variables.computeIfAbsent(pomFilePath, k -> new LinkedHashSet<>());
@@ -191,23 +168,18 @@ public class DependencyVariableResolver {
      *
      * @param rootFolder
      */
-    public void readPom(Path rootFolder) throws IOException {
+    public void readAndModifyPoms(Path rootFolder) throws IOException {
         var linksToPoms = scanPoms(rootFolder, artifactsToFiles);
         List<EffectivePomProperty> allProperties = new ArrayList();
         Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                if(file.toString().contains("/target/") || file.toString().contains("/src/")){
-                    System.out.println("Skipping effective pom.xml file for " + file.toString());
-                    return FileVisitResult.CONTINUE;
-                }
-                if (file.toString().endsWith("effective.pom.txt")) {
+                if (file.toString().endsWith("effective.pom.txt") && alreadyProcessed.add(file.toString())) {
                     System.out.println("Reading effective pom.xml file for " + file.toString());
 
                     Tuple<Document, Element> documentElementTuple = getDocumentFromEffectivePom(file.toString());
                     try {
                         Document doc = documentElementTuple.getFirst();
-                        XPathFactory xpathFactory = XPathFactory.newInstance();
                         XPath xpath = xpathFactory.newXPath();
 
                         NodeList properties = (NodeList) xpath.compile("/project/properties/*").evaluate(doc, XPathConstants.NODESET);
@@ -313,7 +285,7 @@ public class DependencyVariableResolver {
         });
         Map<String, List<Tripple>> modificationsByFile = new HashMap<>();
         System.out.println("====================== not latest artifacts ======================");
-        locationsByArtifacts.forEach((key,value)->{
+        locationsByArtifacts.forEach((key,value) -> {
                 value.forEach( loc -> {
                     String[] artifact = key.split(":");
                     String version = latestVersionByArtifact.get(artifact[0]+":"+artifact[1]);
@@ -328,9 +300,15 @@ public class DependencyVariableResolver {
                     }
                 });
         });
+
+        modifyPomWithUpdatedVersions(modificationsByFile);
+        System.out.println("=============================== done =============================");
+    }
+
+    void modifyPomWithUpdatedVersions(Map<String, List<Tripple>> modificationsByFile) {
         System.out.println("======================= updating artifacts =======================");
         Set<String> modifiedPomMinorVersions = new HashSet<>();
-        modificationsByFile.forEach((key,value) -> {
+        modificationsByFile.forEach((key, value) -> {
             var replacer = new ArtifactVersionReplacer(Path.of(key));
             replacer.minorVersionOfProjectInPomModified = modifiedPomMinorVersions;
             try {
@@ -352,13 +330,6 @@ public class DependencyVariableResolver {
             }
             System.out.println("Updated "+ key + " with " + value.size() + " modifications");
         });
-        System.out.println("===================== variables for artifacts ====================");
-        locationsByArtifacts.forEach((key,value)->{
-            if (key.contains("lombok")) {
-                value.forEach( loc -> System.out.println("Resolved: " + key + " -> " + loc));
-            }
-        });
-        System.out.println("=============================== done =============================");
     }
 
     public static String getTextFromXpath(XPath xpath, String expression, Element root) {
@@ -408,7 +379,6 @@ public class DependencyVariableResolver {
         return new Tuple<>(pathWhereFound, result);
     }
 
-    private static final Pattern VALID_XML_TAG = Pattern.compile("\\s*+<([^>]++)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
     /** Reads file and gets the row (single or several) which has given number
      * If row does not contain valid XML element, it reads next lines till the tag is closed
      * For instance for given file and line 3 it returns <version>${oap.deps.lombok}</version>
@@ -452,34 +422,6 @@ public class DependencyVariableResolver {
     }
 
     /**
-     * Returns a first XML tag name from given line,
-     * for instance for line <version html="1234"><td>fdfdfd</td>....
-     * it returns 'version'
-     * @param line
-     * @return
-     */
-    private String getFirstXmlTag(String line) {
-        StringBuilder tag = new StringBuilder();
-        boolean startTag = false;
-        for(char c : line.toCharArray()) {
-            if (c == '<') {
-                startTag = true;
-                continue;
-            }
-            if (startTag && c == '>') {
-                startTag = false;
-                continue;
-            }
-            if (startTag && c == ' ') {
-                startTag = false;
-                continue;
-            }
-            if (startTag) tag.append(c);
-        }
-        return tag.toString();
-    }
-
-    /**
      * Resolves
      * oap:oap-stats-db-master:${oap-statsdb.project.version}, line 20
      *
@@ -488,9 +430,9 @@ public class DependencyVariableResolver {
      * @param lineNumber
      * @return resolved artifact 'oap:oap-stats-db-master:17.2.4.1'
      */
-    private Location getArtifact(String line, Path path, int lineNumber) {
+    Location getArtifact(String line, Path path, int lineNumber) {
         String[] elements = line.split(":");
-        String var = elements[2].replaceAll(",\\s++line\\s++\\d++", "");
+        String var = elements[2].replaceAll(",\\s++line\\s++\\d++(\\D|$)", "");
         TagWhere tagWhere = TagWhere.VERSION;
         if (var.startsWith("${") && var.endsWith("}")) {
             tagWhere = TagWhere.VARIABLE;
@@ -558,15 +500,23 @@ public class DependencyVariableResolver {
         }
     }
 
-    public static void main(String[] args) throws IOException {
-//        GitHelper.walkAndRunMavenCommands(Path.of("/Users/mac/tmp/checkoutTest/"));
-
-        DependencyVariableResolver resolver = new DependencyVariableResolver();
-        resolver.readPom(Path.of("/Users/mac/tmp/checkoutTest/"));
-
-//        resolver.forGroupAndArtifact("", (key,value)->{
-//            System.err.println(key + " -> " + value);
-//        });
+    public Map<String, Set<Location>> getLocationsByArtifacts() {
+        return locationsByArtifacts;
     }
 
+    public Map<String, Set<EffectivePomProperty>> getArtifactsToFiles() {
+        return artifactsToFiles;
+    }
+
+    public Map<String, String> getLatestVersionByArtifact() {
+        return latestVersionByArtifact;
+    }
+
+    public Set<String> getProcessedArtifacts() {
+        return processedArtifacts;
+    }
+
+    public Set<String> getAlreadyProcessed() {
+        return alreadyProcessed;
+    }
 }

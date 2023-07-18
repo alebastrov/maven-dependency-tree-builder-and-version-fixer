@@ -2,7 +2,6 @@ package oap.tools.maven.deptree;
 
 
 import oap.tools.maven.deptree.processors.DependencyVariableResolver;
-import oap.tools.maven.deptree.processors.helpers.GitHelper;
 
 import java.nio.file.Path;
 
@@ -22,7 +21,7 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
 //                "git@github.com:oaplatform/oap.git"
 //        });
 //        GitHelper.walkAndRunMavenCommands(path);
-        new DependencyVariableResolver().readPom(path);
+        new DependencyVariableResolver().readAndModifyPoms(path);
     }
 
 }

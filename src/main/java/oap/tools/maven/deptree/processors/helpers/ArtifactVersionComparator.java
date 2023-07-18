@@ -1,8 +1,6 @@
 package oap.tools.maven.deptree.processors.helpers;
 
-import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 
 /** Compares two versions of artifact and gives latest one, for instance
  * 14 < 15.0.17 < 16.99.999 < 17.1.12 < 17.5 < 18
@@ -34,23 +32,4 @@ public class ArtifactVersionComparator implements Comparator<String> {
         return INSTANCE;
     }
 
-    public static void main(String[] args) {
-        List versions = new ArrayList<>();
-
-        versions.add("17.1.12");
-        versions.add("15.0.17");
-        versions.add("18");
-        versions.add("11.1.1.5");
-        versions.add("0.0.3-SNAPSHOT");
-        versions.add("16.99.999");
-        versions.add("13.1");
-        versions.add("0.0.2-beta");
-        versions.add("17.5");
-        versions.add("0.0.1-beta");
-        versions.add("12.1.1.5");
-        versions.add("13.1");
-        versions.add("14");
-        versions.sort(ArtifactVersionComparator.getInstance());
-        System.err.println(versions);
-    }
 }

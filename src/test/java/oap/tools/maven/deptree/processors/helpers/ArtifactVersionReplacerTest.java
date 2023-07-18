@@ -1,20 +1,14 @@
 package oap.tools.maven.deptree.processors.helpers;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.Resources;
-import org.mockito.Spy;
 import org.w3c.dom.Element;
 
-import java.net.URISyntaxException;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.when;
 
 
 public class ArtifactVersionReplacerTest {
