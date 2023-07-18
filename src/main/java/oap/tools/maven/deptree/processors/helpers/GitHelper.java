@@ -1,42 +1,27 @@
 package oap.tools.maven.deptree.processors.helpers;
 
-import org.apache.commons.io.IOUtils;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.nio.file.FileVisitOption;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
-import java.nio.file.FileVisitor;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 public class GitHelper {
-    private static boolean isWindows = System.getProperty("os.name")
-            .toLowerCase().startsWith("windows");
 
     public static void main(String[] args) throws Exception {
-        Path path = Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/");
-//        clone(path, new String[]{
-//                "git@github.com:oaplatform/oap-aerospike.git",
-//                "git@github.com:oaplatform/oap-logstream.git",
-//                "git@github.com:oaplatform/oap-mail.git",
-//                "git@github.com:oaplatform/oap-statsdb.git",
-//                "git@github.com:oaplatform/oap-storage.git",
-//                "git@github.com:oaplatform/oap-tree.git",
-//                "git@github.com:oaplatform/oap-tsv.git",
-//                "git@github.com:oaplatform/oap-ws.git",
-//                "git@github.com:oaplatform/oap.git"
-//        });
-        walkAndRunMavenCommands(path);
+        Path path = Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/pom.xml");
+        runGitCreateBranch(path, "pom-update-18072023");
+        runGitCommit(path, "bumping new versions");
     }
 
     public static void walkAndRunMavenCommands(Path targetDirectory) throws IOException {
@@ -63,17 +48,18 @@ public class GitHelper {
     }
 
     private static void runMavenEffectivePom(File pomFile) throws IOException {
-        if (!pomFile.getParentFile().isDirectory()) throw new RuntimeException("Not a directory: " + pomFile.getParentFile().toString());
+        File directory = pomFile.getParentFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"mvn", "help:effective-pom", "-Dverbose"};
             process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
-                    .directory(pomFile.getParentFile())
+                    .directory(directory)
                     .start();
             java.nio.file.Files.copy(
                     process.getInputStream(),
-                    Path.of(pomFile.getParentFile()+"/effective.pom.txt"),
+                    Path.of(directory +"/effective.pom.txt"),
                     StandardCopyOption.REPLACE_EXISTING);
         } finally {
             if (process != null) process.destroy();
@@ -81,18 +67,56 @@ public class GitHelper {
     }
 
     private static void runMavenDependencyTree(File pomFile) throws IOException {
-        if (!pomFile.getParentFile().isDirectory()) throw new RuntimeException("Not a directory: " + pomFile.getParentFile().toString());
+        File directory = pomFile.getParentFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"mvn", "dependency:tree"};
             process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
-                    .directory(pomFile.getParentFile())
+                    .directory(directory)
                     .start();
             java.nio.file.Files.copy(
                     process.getInputStream(),
-                    Path.of(pomFile.getParentFile()+"/dependency.pom.txt"),
+                    Path.of(directory +"/dependency.pom.txt"),
                     StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    private static void runGitCreateBranch(Path path, String branchName) throws IOException {
+        Objects.requireNonNull(branchName);
+        File directory = path.toFile().getParentFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        Process process = null;
+        try {
+            String[] command = {"git", "checkout", "-b", branchName};
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .directory(directory)
+                    .start();
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    private static void runGitCommit(Path path, String message) throws IOException {
+        Objects.requireNonNull(message);
+        File directory = path.toFile().getParentFile();
+        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        Process process = null;
+        try {
+            String[] command = {"git", "commit", "-a", "-m", message};
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .directory(directory)
+                    .start();
+
+            String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    .lines()
+                    .collect(Collectors.joining("\n"));
+            System.out.println(text);
         } finally {
             if (process != null) process.destroy();
         }
