@@ -29,6 +29,7 @@ public class GenerateDependencyTree {
 
         Set<String> groupsToBuildTree = new HashSet<>();
         groupsToBuildTree.add("oap");
+        groupsToBuildTree.add("io.xenoss.framework");
         EffectivePomProcessor processor = new EffectivePomProcessor(groupsToBuildTree);
 
         Map<String, List<EffectivePomProperty>> properties1 = processor.processEffectivePom( "/Users/mac/tmp/checkoutTest/oap-ws/effective.pom.txt" );

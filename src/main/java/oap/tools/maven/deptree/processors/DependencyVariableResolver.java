@@ -179,16 +179,18 @@ public class DependencyVariableResolver {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 if(pomShouldBeIgnored(file.toString())){
-                    System.out.println("Skipping effective pom.xml file for " + file.toString());
+//                    System.out.println("Skipping effective pom.xml file for " + file.toString());
                     return FileVisitResult.CONTINUE;
                 }
-                if (file.toString().endsWith("effective.pom.txt") && alreadyProcessed.add(file.toString())) {
+                if (file.toString().endsWith(separator + "effective.pom.txt") && alreadyProcessed.add(file.toString())) {
                     System.out.println("Reading effective pom.xml file for " + file.toString());
 
                     Tuple<Document, Element> documentElementTuple = getDocumentFromEffectivePom(file.toString());
                     try {
                         Document doc = documentElementTuple.getFirst();
                         XPath xpath = xpathFactory.newXPath();
+
+                        putOrphanLocation(file, documentElementTuple, xpath);
 
                         NodeList properties = (NodeList) xpath.compile("/project/properties/*").evaluate(doc, XPathConstants.NODESET);
                         AtomicInteger counter = new AtomicInteger();
@@ -267,6 +269,7 @@ public class DependencyVariableResolver {
             }
             locationsByArtifacts.put(key, uniqueLocations);
         });
+        locationsByArtifacts.remove("::jar:");
         //collect versions of artifact
         Map<String, List<String>> versionsByArtifact = new HashMap<>();
         locationsByArtifacts.forEach((key,value) -> {
@@ -311,6 +314,22 @@ public class DependencyVariableResolver {
 
         modifyPomWithUpdatedVersions(modificationsByFile);
         System.out.println("=============================== done =============================");
+    }
+
+    private void putOrphanLocation(Path file, Tuple<Document, Element> documentElementTuple, XPath xpath) {
+        try {
+            String groupId = getTextFromXpath(xpath, "/project/groupId/text()", documentElementTuple.getSecond());
+            String artifactId = getTextFromXpath(xpath, "/project/artifactId/text()", documentElementTuple.getSecond());
+            String version = getTextFromXpath(xpath, "/project/version/text()", documentElementTuple.getSecond());
+            String line = getTextFromXpath(xpath, "/project/version/following::comment()[1]", documentElementTuple.getSecond());
+            Set<Location> locations = locationsByArtifacts.computeIfAbsent(groupId + ARTIFACT_SEPARATOR + artifactId + ARTIFACT_SEPARATOR + "jar" + ARTIFACT_SEPARATOR + version, k -> new LinkedHashSet<>());
+            Location location = new Location(Path.of(file.getParent().toString() + separator + "pom.xml"),
+                    Integer.parseInt(line.split(", line")[1].trim()),
+                    TagWhere.VERSION);
+            locations.add(location);
+        } catch (Exception ex) {
+            System.err.println(ex);
+        }
     }
 
     boolean pomShouldBeIgnored(String pomFilePath) {
