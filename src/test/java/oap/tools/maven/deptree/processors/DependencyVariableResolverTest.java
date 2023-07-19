@@ -18,7 +18,9 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
 
 @ExtendWith(MockitoExtension.class)
 public class DependencyVariableResolverTest {
@@ -80,6 +82,7 @@ public class DependencyVariableResolverTest {
     @Test
     public void testReadPoms() throws IOException {
         doNothing().when(resolver).modifyPomWithUpdatedVersions(anyMap());
+        doReturn(false).when(resolver).pomShouldBeIgnored(anyString());
 
         resolver.readAndModifyPoms(pathOfTestResource(getClass(), "/oap/oap-alert-slack/effective.pom.txt").getParent());
 

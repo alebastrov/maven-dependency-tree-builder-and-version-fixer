@@ -45,6 +45,8 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static java.io.File.separator;
+
 /**
  * This class resolves variables for dependency in pom.xml file, if they are written as a variable, for instance
  * <dependency>
@@ -82,6 +84,7 @@ import java.util.regex.Pattern;
  */
 public class DependencyVariableResolver {
     private static final Pattern VALID_XML_TAG = Pattern.compile("\\s*+<([^>]++)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
+    private static final Pattern TAG_VERSION_PATTERN = Pattern.compile(".*?<version>\\$\\{([^}<]++)\\}</version>.*");
     private XPathFactory xpathFactory = XPathFactory.newInstance();
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
@@ -121,7 +124,7 @@ public class DependencyVariableResolver {
     }
 
     private void readPropertiesUpToRoot(Map<String, Set<EffectivePomProperty>> variables, String pomPath, Map<String, String> artifactsToFiles) {
-        String pomFilePath = pomPath + "/pom.xml";
+        String pomFilePath = pomPath + separator + "pom.xml";
         File file = new File(pomFilePath);
         if (!file.exists() || file.isDirectory()) return;
         try {
@@ -174,6 +177,10 @@ public class DependencyVariableResolver {
         Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if(pomShouldBeIgnored(file.toString())){
+                    System.out.println("Skipping effective pom.xml file for " + file.toString());
+                    return FileVisitResult.CONTINUE;
+                }
                 if (file.toString().endsWith("effective.pom.txt") && alreadyProcessed.add(file.toString())) {
                     System.out.println("Reading effective pom.xml file for " + file.toString());
 
@@ -223,7 +230,7 @@ public class DependencyVariableResolver {
                                 //need additional resolving in original pom
                                 String row = getLineWithVersionTag(value.getPathToPom(), value.getLineNumber());
                                 if (row.contains("<version>${") && row.contains("}</version>")) {
-                                    String variable = row.replaceAll(".*?<version>\\$\\{([^}<]++)\\}</version>.*", "$1");
+                                    String variable = TAG_VERSION_PATTERN.matcher(row).replaceAll("$1");
                                     value.setVariableName(variable);
                                 } else {
                                     value.setWhere(TagWhere.VERSION);
@@ -303,6 +310,12 @@ public class DependencyVariableResolver {
 
         modifyPomWithUpdatedVersions(modificationsByFile);
         System.out.println("=============================== done =============================");
+    }
+
+    boolean pomShouldBeIgnored(String pomFilePath) {
+        return pomFilePath.contains(separator + "target" + separator)
+                || pomFilePath.contains(separator + "src" + separator)
+                || pomFilePath.contains(separator + "resources" + separator);
     }
 
     void modifyPomWithUpdatedVersions(Map<String, List<Tripple>> modificationsByFile) {

@@ -25,6 +25,8 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -96,20 +98,12 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         scanNodes(doc, "version", node -> {
             if (updatePomMinorVersion && node.getParentNode().getNodeName().equals("project")) {
                 //modify minor version
-                String version = node.getTextContent().trim();
-                Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
-                if (!matcher.find()) {
-                    //<project>
-                    //   <version>{$xxxvar}</version>
-                    //<properties>
-                    //   <xxxvar>1.1.1-SNAPSHOT</xxxvar>
-                    replaceVariableInPropertiesWithIncrementing(getVariableName(version));
-                    return;
-                }
-                int verNumber = Integer.parseInt(matcher.group(2)) + 1;
-                version = matcher.group(1) + verNumber + matcher.group(3);
-                node.setTextContent(version);
-                result[0] = node;
+                replaceMinorVersionSuccess(
+                        node,
+                        () -> node.getTextContent().trim(),
+                        (version) -> replaceVariableInPropertiesWithIncrementing(getVariableName(version)),
+                        (n) -> result[0] = n
+                );
                 return;
             }
             if (updatePomMinorVersion && node.getParentNode().getNodeName().equals("parent")) {
@@ -136,6 +130,24 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
 
         replaceVersionForDependency(artifact, location, newVersion);
         return result[0];
+    }
+
+    private void replaceMinorVersionSuccess(Element node, Supplier<String> versionCreator, ThrowingConsumer<String> consumerIfInVariableTag, Consumer<Element> consumer) {
+        String version = versionCreator.get();
+        Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
+        if (!matcher.find()) {
+            //<project>
+            //   <version>{$xxxvar}</version>
+            //<properties>
+            //   <xxxvar>1.1.1-SNAPSHOT</xxxvar>
+            consumerIfInVariableTag.accept(version);
+            return;
+        }
+        if (!minorVersionOfProjectInPomModified.add(pathToPom.toString())) return;
+        int verNumber = Integer.parseInt(matcher.group(2)) + 1;
+        version = matcher.group(1) + verNumber + matcher.group(3);
+        node.setTextContent(version);
+        consumer.accept(node);
     }
 
     Element replaceVersionForDependency(String artifact, Location location, String newVersion) {
@@ -219,17 +231,12 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         //replace in project/properties/xxxVariable
         scanNodes(doc, variableName, propertyNode -> {
             if (propertyNode.getParentNode().getNodeName().equals("properties")) {
-                String version = propertyNode.getTextContent().trim();
-                Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
-                if (!matcher.find()) {
-                    throw new RuntimeException("Unknown value: " + version + " in variable " + variableName + " in " + pathToPom);
-                }
-                int verNumber = Integer.parseInt(matcher.group(2)) + 1;
-                version = matcher.group(1) + verNumber + matcher.group(3);
-                if (!minorVersionOfProjectInPomModified.add(pathToPom.toString())) return;
-                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version + " *1");
-                propertyNode.setTextContent(version);
-                result[0] = propertyNode;
+                replaceMinorVersionSuccess(
+                        propertyNode,
+                        () -> propertyNode.getTextContent().trim(),
+                        (version) -> { throw new RuntimeException("Unknown value: " + version + " in variable " + variableName + " in " + pathToPom); },
+                        (n) -> result[0] = n
+                );
             }
         });
         return result[0];
@@ -247,19 +254,14 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         Element[] result = new Element[1];
         try {
             dependencies = (NodeList) xpath.compile("/project/properties/"+variableName).evaluate(doc, XPathConstants.NODESET);
-            scanNodes(dependencies, propertyNode -> {
-                if (!minorVersionOfProjectInPomModified.add(pathToPom.toString())) return;
-                String version = propertyNode.getTextContent().trim();
-                Matcher matcher = Pattern.compile("(.*\\D)(\\d++)(\\D*)").matcher(version);
-                if (!matcher.find()) {
-                    throw new RuntimeException("Unknown state.... for "+variableName+" in " + pathToPom.toString());
-                }
-                int verNumber = Integer.parseInt(matcher.group(2)) + 1;
-                version = matcher.group(1) + verNumber + matcher.group(3);
-                System.out.println("Incrementing project version in '" + variableName + "' " + propertyNode.getTextContent() + " => " + version + " *2");
-                propertyNode.setTextContent(version);
-                result[0] = propertyNode;
-            });
+            scanNodes(dependencies, propertyNode ->
+                replaceMinorVersionSuccess(
+                        propertyNode,
+                        () -> propertyNode.getTextContent().trim(),
+                        (version) -> { throw new RuntimeException("Unknown state.... for "+variableName+" in " + pathToPom.toString()); },
+                        (n) -> result[0] = n
+                )
+            );
         } catch (XPathExpressionException e) {
             throw new RuntimeException(e);
         }

@@ -2,6 +2,7 @@ package oap.tools.maven.deptree;
 
 
 import oap.tools.maven.deptree.processors.DependencyVariableResolver;
+import oap.tools.maven.deptree.processors.helpers.GitHelper;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -27,13 +28,14 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
 //                "git@github.com:oaplatform/oap-ws.git",
 //                "git@github.com:oaplatform/oap.git"
 //        });
-//        GitHelper.walkAndRunMavenCommands(path);
+        GitHelper.walkAndRunMavenCommands(gitPath);
+        String branchName = "pom-update-19072023-v2";
         for (String folder : gitPath.toFile().list()) {
             Path path = Path.of(gitPath + File.separator + folder + File.separator);
             if (path.toFile().isFile()) continue;
             runGitCheckoutBranch(path, "master");
-            runGitDeleteBranch(path, "pom-update-18072023");
-            runGitCreateBranch(path, "pom-update-18072023");
+            runGitDeleteBranch(path, branchName);
+            runGitCreateBranch(path, branchName);
         }
         var resolver = new DependencyVariableResolver();
         resolver.readAndModifyPoms(gitPath);
@@ -41,7 +43,7 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
             Path path = Path.of(gitPath + File.separator + folder + File.separator);
             if (path.toFile().isFile()) continue;
             runGitCommit(path, "bumping new versions");
-            runGitPush(path, "pom-update-18072023");
+            runGitPush(path, branchName);
         }
     }
 
