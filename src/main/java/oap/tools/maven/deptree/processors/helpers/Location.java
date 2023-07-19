@@ -3,6 +3,12 @@ package oap.tools.maven.deptree.processors.helpers;
 import java.nio.file.Path;
 import java.util.Objects;
 
+/**
+ * Represents the place where changes must be applied.
+ * There are 2 options:
+ * - TagWhere.VERSION means that desired version to be changed is located in <version>XXX</version>
+ * - TagWhere.VARIABLE means that desired version to be changed is located in <properties><varName>XXX</varName></properties>
+ */
 public class Location {
     private Path pathToPom;
     private int lineNumber;

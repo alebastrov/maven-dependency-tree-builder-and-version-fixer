@@ -1,8 +1,8 @@
 package oap.tools.maven.deptree.processors.exceptions;
 
-public class GitException extends RuntimeException {
+public class MavenException extends RuntimeException {
 
-    public GitException(String message) {
+    public MavenException(String message) {
         super(message);
     }
 }

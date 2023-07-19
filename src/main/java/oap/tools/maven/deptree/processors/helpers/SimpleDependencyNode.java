@@ -1,7 +1,6 @@
 package oap.tools.maven.deptree.processors.helpers;
 
 import oap.tools.maven.deptree.core.DependencyNode;
-import oap.tools.maven.deptree.processors.EffectivePomProcessor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +37,6 @@ public class SimpleDependencyNode {
         children.forEach(node -> {
             nodes.append("\t".repeat(depth + 1)).append(node.toStringWithChildren(depth + 1));
         });
-        return "\t".repeat(depth) + toString() + "\n" + nodes;
+        return "\t".repeat(depth) + this.toString() + "\n" + nodes;
     }
 }

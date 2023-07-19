@@ -1,5 +1,8 @@
 package oap.tools.maven.deptree.processors.helpers;
 
+import oap.tools.maven.deptree.processors.exceptions.GitException;
+import oap.tools.maven.deptree.processors.exceptions.MavenException;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -12,11 +15,19 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class GitHelper {
+    private static Set<String> protectedBranches = new HashSet<>();
+    static {
+        protectedBranches.add("master");
+        protectedBranches.add("dev");
+        protectedBranches.add("develop");
+    }
 
     public static void main(String[] args) throws Exception {
         Path path = Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/pom.xml");
@@ -53,7 +64,7 @@ public class GitHelper {
 
     private static void runMavenEffectivePom(File pomFile) throws IOException {
         File directory = pomFile.getParentFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new MavenException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"mvn", "help:effective-pom", "-Dverbose"};
@@ -63,7 +74,7 @@ public class GitHelper {
                     .start();
             java.nio.file.Files.copy(
                     process.getInputStream(),
-                    Path.of(directory +"/effective.pom.txt"),
+                    Path.of(directory + File.separator + "effective.pom.txt"),
                     StandardCopyOption.REPLACE_EXISTING);
         } finally {
             if (process != null) process.destroy();
@@ -72,7 +83,7 @@ public class GitHelper {
 
     private static void runMavenDependencyTree(File pomFile) throws IOException {
         File directory = pomFile.getParentFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new MavenException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"mvn", "dependency:tree"};
@@ -82,7 +93,7 @@ public class GitHelper {
                     .start();
             java.nio.file.Files.copy(
                     process.getInputStream(),
-                    Path.of(directory +"/dependency.pom.txt"),
+                    Path.of(directory + File.separator + "dependency.pom.txt"),
                     StandardCopyOption.REPLACE_EXISTING);
         } finally {
             if (process != null) process.destroy();
@@ -91,7 +102,7 @@ public class GitHelper {
 
     private static void runGitFetch(Path path) throws IOException {
         File directory = path.toFile().getParentFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"git", "fetch", "-p"};
@@ -107,7 +118,7 @@ public class GitHelper {
     public static void runGitCheckoutBranch(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         File directory = path.toFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"git", "checkout", branchName};
@@ -126,12 +137,12 @@ public class GitHelper {
 
     public static void runGitDeleteBranch(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
-        if (branchName.equals("master") || branchName.startsWith("dev")) {
+        if (protectedBranches.contains(branchName)) {
             System.out.println("Branch " + branchName + " is protected!");
             return;
         }
         File directory = path.toFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"git", "branch", "-D", branchName};
@@ -151,7 +162,7 @@ public class GitHelper {
     public static void runGitCreateBranch(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         File directory = path.toFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"git", "checkout", "-b", branchName};
@@ -171,7 +182,7 @@ public class GitHelper {
     public static void runGitCommit(Path path, String message) throws IOException {
         Objects.requireNonNull(message);
         File directory = path.toFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"git", "commit", "-a", "-m", message};
@@ -192,7 +203,7 @@ public class GitHelper {
     public static void runGitPush(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         File directory = path.toFile();
-        if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
+        if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
         Process process = null;
         try {
             String[] command = {"git", "push", "-u", "origin", branchName};
