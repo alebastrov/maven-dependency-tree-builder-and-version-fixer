@@ -174,7 +174,7 @@ public class GitHelper {
         if (!directory.isDirectory()) throw new RuntimeException("Not a directory: " + directory.toString());
         Process process = null;
         try {
-            String[] command = {"git", "commit", "-a", "-m", "\"" + message + "\""};
+            String[] command = {"git", "commit", "-a", "-m", message};
             process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
                     .directory(directory)
