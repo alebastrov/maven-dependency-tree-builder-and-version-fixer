@@ -85,6 +85,7 @@ import static java.io.File.separator;
 public class DependencyVariableResolver {
     private static final Pattern VALID_XML_TAG = Pattern.compile("\\s*+<([^>]++)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
     private static final Pattern TAG_VERSION_PATTERN = Pattern.compile(".*?<version>\\$\\{([^}<]++)\\}</version>.*");
+    public static final String ARTIFACT_SEPARATOR = ":";
     private XPathFactory xpathFactory = XPathFactory.newInstance();
     private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
@@ -145,7 +146,7 @@ public class DependencyVariableResolver {
             if (artifactId.isEmpty()) {
                 artifactId = (String) xpath.compile("/project/parent/artifactId/text()").evaluate(doc, XPathConstants.STRING);
             }
-            if (!processedArtifacts.add( groupId + ":" + artifactId)) return;
+            if (!processedArtifacts.add( groupId + ARTIFACT_SEPARATOR + artifactId)) return;
             scanNodes(doc, "project", elementProject -> {
                 scanNodes(elementProject, "properties", elementProperties -> {
                     Set<EffectivePomProperty> vars = variables.computeIfAbsent(pomFilePath, k -> new LinkedHashSet<>());
@@ -158,7 +159,7 @@ public class DependencyVariableResolver {
                     });
                 });
             });
-            artifactsToFiles.put(groupId+":"+artifactId, pomFilePath);
+            artifactsToFiles.put(groupId+ ARTIFACT_SEPARATOR +artifactId, pomFilePath);
             readPropertiesUpToRoot(variables, new File(pomPath).getParent(), artifactsToFiles);
         } catch (Exception ex){
             throw new RuntimeException( ex );
@@ -213,8 +214,8 @@ public class DependencyVariableResolver {
                             var path = Path.of(file.getParent().toAbsolutePath().toString() + "/pom.xml");
                             int lineNumber = Integer.parseInt(dependency.getCommentLineForVersion().split(",\\s++line\\s++")[1]);
                             var location = getArtifact(dependency.getCommentLineForVersion(), path, lineNumber);
-                            String[] artifact = dependency.getCommentLineForVersion().split(":");
-                            location.setPathToPom(Path.of(linksToPoms.get(artifact[0] + ":" + artifact[1])));
+                            String[] artifact = dependency.getCommentLineForVersion().split(ARTIFACT_SEPARATOR);
+                            location.setPathToPom(Path.of(linksToPoms.get(artifact[0] + ARTIFACT_SEPARATOR + artifact[1])));
                             Set<Location> locations = locationsByArtifacts.computeIfAbsent(dependency.getArtifactCanonicalForm(), k -> new LinkedHashSet<>());
                             locations.add(location);
                         });
@@ -269,8 +270,8 @@ public class DependencyVariableResolver {
         //collect versions of artifact
         Map<String, List<String>> versionsByArtifact = new HashMap<>();
         locationsByArtifacts.forEach((key,value) -> {
-            String[] artifact = key.split(":");
-            List<String> versions = versionsByArtifact.computeIfAbsent(artifact[0] + ":" + artifact[1], k -> new ArrayList<>());
+            String[] artifact = key.split(ARTIFACT_SEPARATOR);
+            List<String> versions = versionsByArtifact.computeIfAbsent(artifact[0] + ARTIFACT_SEPARATOR + artifact[1], k -> new ArrayList<>());
             versions.add(artifact[3]);
         });
         //collect latest versions
@@ -282,7 +283,7 @@ public class DependencyVariableResolver {
         });
         System.out.println("======================= latest artifacts ========================");
         latestVersionByArtifact.forEach((key,value) -> {
-            System.out.println("Latest:\t" + key + ":" + value);
+            System.out.println("Latest:\t" + key + ARTIFACT_SEPARATOR + value);
         });
         System.out.println("====================== duplicated artifacts ======================");
         locationsByArtifacts.forEach((key,value)->{
@@ -294,9 +295,9 @@ public class DependencyVariableResolver {
         System.out.println("====================== not latest artifacts ======================");
         locationsByArtifacts.forEach((key,value) -> {
                 value.forEach( loc -> {
-                    String[] artifact = key.split(":");
-                    String version = latestVersionByArtifact.get(artifact[0]+":"+artifact[1]);
-                    if( !key.split(":")[3].equals(version)) {
+                    String[] artifact = key.split(ARTIFACT_SEPARATOR);
+                    String version = latestVersionByArtifact.get(artifact[0]+ ARTIFACT_SEPARATOR +artifact[1]);
+                    if( !key.split(ARTIFACT_SEPARATOR)[3].equals(version)) {
                         System.out.println("Update artifact: " + key + " to version "+version+" at " + loc);
                         List<Tripple> locs = modificationsByFile.computeIfAbsent(loc.getPathToPom().toString(), k -> new ArrayList<>());
                         Tripple tripple = new Tripple();
@@ -444,7 +445,7 @@ public class DependencyVariableResolver {
      * @return resolved artifact 'oap:oap-stats-db-master:17.2.4.1'
      */
     Location getArtifact(String line, Path path, int lineNumber) {
-        String[] elements = line.split(":");
+        String[] elements = line.split(ARTIFACT_SEPARATOR);
         String var = elements[2].replaceAll(",\\s++line\\s++\\d++(\\D|$)", "");
         TagWhere tagWhere = TagWhere.VERSION;
         if (var.startsWith("${") && var.endsWith("}")) {

@@ -29,7 +29,7 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
 //                "git@github.com:oaplatform/oap.git"
 //        });
         GitHelper.walkAndRunMavenCommands(gitPath);
-        String branchName = "pom-update-19072023-v2";
+        String branchName = "pom-update-19072023-v6";
         for (String folder : gitPath.toFile().list()) {
             Path path = Path.of(gitPath + File.separator + folder + File.separator);
             if (path.toFile().isFile()) continue;
