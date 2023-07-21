@@ -60,7 +60,7 @@ public class DependencyVariableResolverTest {
     @Test
     public void getArtifact1() {
         Path path = pathOfTestResource(getClass(), "/oap/oap-alert-slack/pom.xml");
-        var loc = resolver.getArtifact("oap:oap-alert-slack:${oap.project.version}, line 44", path, 44);
+        var loc = resolver.createLocation("oap:oap-alert-slack:${oap.project.version}, line 44", path, 44);
 
         assertThat(loc.getPathToPom()).isEqualTo(path);
         assertThat(loc.getLineNumber()).isEqualTo(44);
@@ -71,7 +71,7 @@ public class DependencyVariableResolverTest {
     @Test
     public void getArtifact2() {
         Path path = pathOfTestResource(getClass(), "/oap/oap-alert-slack/pom.xml");
-        var loc = resolver.getArtifact("oap:oap-alert-slack:16.11.2, line 7", path, 7);
+        var loc = resolver.createLocation("oap:oap-alert-slack:16.11.2, line 7", path, 7);
 
         assertThat(loc.getPathToPom()).isEqualTo(path);
         assertThat(loc.getLineNumber()).isEqualTo(7);

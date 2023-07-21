@@ -49,11 +49,11 @@ public class GitHelper {
         Files.walkFileTree(targetDirectory, new SimpleFileVisitor<>(){
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                if (file.toString().endsWith("/pom.xml")) {
+                if (file.toString().endsWith(File.separator + "pom.xml")) {
                     System.out.println("Generating needed files for " + file.toString());
                     //run mvn dependency:tree > dependency.pom.txt
                     //run mvn help:effective-pom -Dverbose > effective.pom.txt
-                    runMavenDependencyTree(file.toFile());
+//                    runMavenDependencyTree(file.toFile());
                     runMavenEffectivePom(file.toFile());
                 }
                 return FileVisitResult.CONTINUE;
@@ -110,6 +110,10 @@ public class GitHelper {
                     .redirectErrorStream(true)
                     .directory(directory)
                     .start();
+            String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    .lines()
+                    .collect(Collectors.joining("\n"));
+            System.out.println("GIT FETCH " + "\n" + path + "\n" + text);
         } finally {
             if (process != null) process.destroy();
         }
@@ -121,7 +125,7 @@ public class GitHelper {
         if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
         Process process = null;
         try {
-            String[] command = {"git", "checkout", branchName};
+            String[] command = {"git", "checkout", branchName, "-f"};
             process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
                     .directory(directory)
@@ -129,7 +133,27 @@ public class GitHelper {
             String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
                     .lines()
                     .collect(Collectors.joining("\n"));
-            System.out.println("GIT CHECKOUT " + branchName + ":\n" + text);
+            System.out.println("GIT CHECKOUT " + branchName + "\n" + path + "\n" + text);
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    public static void runGitBranch(Path path, String branchName) throws IOException {
+        Objects.requireNonNull(branchName);
+        File directory = path.toFile();
+        if (!directory.isDirectory()) throw new GitException("Not a directory: " + directory.toString());
+        Process process = null;
+        try {
+            String[] command = {"git", branchName};
+            process = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .directory(directory)
+                    .start();
+            String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
+                    .lines()
+                    .collect(Collectors.joining("\n"));
+            System.out.println("GIT BRANCH " + branchName + "\n" + path + "\n" + text);
         } finally {
             if (process != null) process.destroy();
         }
@@ -153,7 +177,9 @@ public class GitHelper {
             String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
                     .lines()
                     .collect(Collectors.joining("\n"));
-            System.out.println("GIT DELETE " + branchName + ":\n" + text);
+            System.out.println("GIT DELETE BRANCH " + branchName + "\n" + path + "\n" + text);
+        } catch (Exception ex) {
+
         } finally {
             if (process != null) process.destroy();
         }
@@ -173,7 +199,7 @@ public class GitHelper {
             String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
                     .lines()
                     .collect(Collectors.joining("\n"));
-            System.out.println("GIT CREATE " + branchName + ":\n" + text);
+            System.out.println("GIT CREATE BRANCH " + branchName + "\n" + path + "\n" + text);
         } finally {
             if (process != null) process.destroy();
         }
@@ -194,7 +220,7 @@ public class GitHelper {
             String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
                     .lines()
                     .collect(Collectors.joining("\n"));
-            System.out.println("GIT COMMIT:\n" + text);
+            System.out.println("GIT COMMIT " + "\n" + path + "\n" + text);
         } finally {
             if (process != null) process.destroy();
         }
@@ -215,7 +241,7 @@ public class GitHelper {
             String text = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
                     .lines()
                     .collect(Collectors.joining("\n"));
-            System.out.println("GIT PUSH " + branchName + ":\n" + text);
+            System.out.println("GIT PUSH " + branchName + "\n" + path + "\n" + text);
         } finally {
             if (process != null) process.destroy();
         }

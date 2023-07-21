@@ -87,7 +87,7 @@ public class DependencyVariableResolver {
     private static final Pattern TAG_VERSION_PATTERN = Pattern.compile(".*?<version>\\$\\{([^}<]++)\\}</version>.*");
     public static final String ARTIFACT_SEPARATOR = ":";
     private XPathFactory xpathFactory = XPathFactory.newInstance();
-    private Map<String, Set<Location>> locationsByArtifacts = new HashMap();
+    private Map<String, Set<Location>> locationsByArtifacts = new TreeMap<>();
     private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
     private Map<String, String> latestVersionByArtifact = new TreeMap<>();
     private Set<String> processedArtifacts = new HashSet<>();
@@ -174,7 +174,7 @@ public class DependencyVariableResolver {
      */
     public void readAndModifyPoms(Path rootFolder) throws IOException {
         var linksToPoms = scanPoms(rootFolder, artifactsToFiles);
-        List<EffectivePomProperty> allProperties = new ArrayList();
+        Set<EffectivePomProperty> allProperties = new LinkedHashSet<>();
         Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
@@ -215,7 +215,7 @@ public class DependencyVariableResolver {
 
                             var path = Path.of(file.getParent().toAbsolutePath().toString() + "/pom.xml");
                             int lineNumber = Integer.parseInt(dependency.getCommentLineForVersion().split(",\\s++line\\s++")[1]);
-                            var location = getArtifact(dependency.getCommentLineForVersion(), path, lineNumber);
+                            var location = createLocation(dependency.getCommentLineForVersion(), path, lineNumber);
                             String[] artifact = dependency.getCommentLineForVersion().split(ARTIFACT_SEPARATOR);
                             location.setPathToPom(Path.of(linksToPoms.get(artifact[0] + ARTIFACT_SEPARATOR + artifact[1])));
                             Set<Location> locations = locationsByArtifacts.computeIfAbsent(dependency.getArtifactCanonicalForm(), k -> new LinkedHashSet<>());
@@ -251,17 +251,8 @@ public class DependencyVariableResolver {
             Set<Location> uniqueLocations = new HashSet<>();
             for (Location value : list) {
                 if (value.getWhere() == TagWhere.VARIABLE) {
-                    Tuple<String, Set<EffectivePomProperty>> propertySet = getPropertySet(value.getPathToPom().toString());
-
-                    Optional<EffectivePomProperty> variable = propertySet.getSecond()
-                            .stream()
-                            .filter( effectivePomProperty -> effectivePomProperty.getName().equals(value.getVariableName()))
-                            .findFirst();
-                    if (variable.isPresent()) {
-                        value.setPathToPom(Path.of(propertySet.getFirst()));
-                        value.setLineNumber(0);
-                        uniqueLocations.add(value);
-                    }
+                    String pathToPom = value.getPathToPom().toString();
+                    evaluateVariable(uniqueLocations, value, pathToPom);
                 }
                 else {
                     uniqueLocations.add(value);
@@ -288,27 +279,41 @@ public class DependencyVariableResolver {
         latestVersionByArtifact.forEach((key,value) -> {
             System.out.println("Latest:\t" + key + ARTIFACT_SEPARATOR + value);
         });
-        System.out.println("====================== duplicated artifacts ======================");
-        locationsByArtifacts.forEach((key,value)->{
-            if (value.size() > 1) {
-                value.forEach( loc -> System.out.println("Duplicated: " + key + " -> " + loc));
+        System.out.println("======================= obsolete artifacts =======================");
+        Map<String, Set<Location>> obsoletedArtifacts = new HashMap<>();
+        locationsByArtifacts.forEach((key,value) -> {
+            for(Location loc : value) {
+                String artifact = key.split(":jar:")[0];
+                String artifactVersion = latestVersionByArtifact.get(artifact);
+                if (artifactVersion == null) {
+                    System.err.println("Unknown: " + key + " -> " + loc);
+                    return;
+                }
+                String fullArtifact = artifact + ARTIFACT_SEPARATOR + "jar" + ARTIFACT_SEPARATOR + artifactVersion;
+                if (!fullArtifact.equals(key)) {
+                    obsoletedArtifacts.putIfAbsent(key, new HashSet<>());
+                    System.out.println("Obsolete: " + key + " -> " + loc);
+                    obsoletedArtifacts.get(key).add(loc);
+                }
             }
         });
         Map<String, List<Tripple>> modificationsByFile = new HashMap<>();
         System.out.println("====================== not latest artifacts ======================");
-        locationsByArtifacts.forEach((key,value) -> {
+        obsoletedArtifacts.forEach((key,value) -> {
                 value.forEach( loc -> {
                     String[] artifact = key.split(ARTIFACT_SEPARATOR);
-                    String version = latestVersionByArtifact.get(artifact[0]+ ARTIFACT_SEPARATOR +artifact[1]);
-                    if( !key.split(ARTIFACT_SEPARATOR)[3].equals(version)) {
-                        System.out.println("Update artifact: " + key + " to version "+version+" at " + loc);
-                        List<Tripple> locs = modificationsByFile.computeIfAbsent(loc.getPathToPom().toString(), k -> new ArrayList<>());
-                        Tripple tripple = new Tripple();
-                        tripple.newVersion = version;
-                        tripple.artifact = key;
-                        tripple.location = loc;
-                        locs.add(tripple);
+                    String version = latestVersionByArtifact.get(artifact[0] + ARTIFACT_SEPARATOR + artifact[1]);
+                    if( key.split(ARTIFACT_SEPARATOR)[3].equals(version)) {
+                        //impossible
+                        throw new RuntimeException("invalid obsolete artifact "+key);
                     }
+                    System.out.println("Update artifact: " + key + " to version "+version+" at " + loc);
+                    List<Tripple> locs = modificationsByFile.computeIfAbsent(loc.getPathToPom().toString(), k -> new ArrayList<>());
+                    Tripple tripple = new Tripple();
+                    tripple.newVersion = version;
+                    tripple.artifact = key;
+                    tripple.location = loc;
+                    locs.add(tripple);
                 });
         });
 
@@ -316,11 +321,43 @@ public class DependencyVariableResolver {
         System.out.println("=============================== done =============================");
     }
 
+    private boolean evaluateVariable(Set<Location> uniqueLocations, Location value, String pathToPom) {
+        if (value.getVariableName().equals("project.version") || value.getVariableName().equals("project.parent.version")) {
+            value.setLineNumber(0);
+            //special cases: go in parent effective.pom.txt and get version
+            return true;
+        }
+        Tuple<String, Set<EffectivePomProperty>> propertySet = getPropertySet(pathToPom);
+        if (propertySet.getSecond() == null) {
+            value.setPathToPom(Path.of(pathToPom));
+            value.setLineNumber(0);
+            //we reached the top pom and found nothing
+            return true;
+        }
+        Optional<EffectivePomProperty> variable = propertySet.getSecond()
+                .stream()
+                .filter( effectivePomProperty -> effectivePomProperty.getName().equals(value.getVariableName()))
+                .findFirst();
+        if (variable.isPresent()) {
+            value.setPathToPom(Path.of(propertySet.getFirst()));
+            value.setLineNumber(0);
+            uniqueLocations.add(value);
+            return true;
+        }
+        else {
+            //in local module pom there is no variable definition, we have to go up and look for it
+            String levelUpPathToPom = Path.of(pathToPom).getParent().getParent()+separator+"pom.xml";
+            return evaluateVariable(uniqueLocations, value, levelUpPathToPom);
+        }
+    }
+
     private void putOrphanLocation(Path file, Tuple<Document, Element> documentElementTuple, XPath xpath) {
         try {
             String groupId = getTextFromXpath(xpath, "/project/groupId/text()", documentElementTuple.getSecond());
+            if (groupId.isEmpty()) groupId = getTextFromXpath(xpath, "/project/parent/groupId/text()", documentElementTuple.getSecond());
             String artifactId = getTextFromXpath(xpath, "/project/artifactId/text()", documentElementTuple.getSecond());
             String version = getTextFromXpath(xpath, "/project/version/text()", documentElementTuple.getSecond());
+            if (groupId.isEmpty() && artifactId.isEmpty()) return;
             String line = getTextFromXpath(xpath, "/project/version/following::comment()[1]", documentElementTuple.getSecond());
             Set<Location> locations = locationsByArtifacts.computeIfAbsent(groupId + ARTIFACT_SEPARATOR + artifactId + ARTIFACT_SEPARATOR + "jar" + ARTIFACT_SEPARATOR + version, k -> new LinkedHashSet<>());
             Location location = new Location(Path.of(file.getParent().toString() + separator + "pom.xml"),
@@ -463,14 +500,18 @@ public class DependencyVariableResolver {
      * @param lineNumber
      * @return resolved artifact 'oap:oap-stats-db-master:17.2.4.1'
      */
-    Location getArtifact(String line, Path path, int lineNumber) {
+    Location createLocation(String line, Path path, int lineNumber) {
         String[] elements = line.split(ARTIFACT_SEPARATOR);
         String var = elements[2].replaceAll(",\\s++line\\s++\\d++(\\D|$)", "");
         TagWhere tagWhere = TagWhere.VERSION;
+        String variableName = null;
         if (var.startsWith("${") && var.endsWith("}")) {
             tagWhere = TagWhere.VARIABLE;
+            variableName = var.replaceAll("\\$\\{([^}]++)\\}", "$1");
         }
-        return new Location(path, lineNumber, tagWhere);
+        Location location = new Location(path, lineNumber, tagWhere);
+        if (variableName != null) location.setVariableName(variableName);
+        return location;
     }
 
     public static void scanNodes(Document element, String tag, Consumer<Element> consumer) {

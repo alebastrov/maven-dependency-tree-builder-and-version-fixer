@@ -18,8 +18,8 @@ public class ArtifactVersionComparator implements Comparator<String> {
         String[] v1 = o1.split("\\.");
         String[] v2 = o2.split("\\.");
         for (int i=0; i < Math.min(v1.length, v2.length); i++) {
-            v1[i] = v1[i].replaceAll("\\D++","");
-            v2[i] = v2[i].replaceAll("\\D++","");
+            v1[i] = v1[i].replaceAll("\\D++\\d++","").replaceAll("\\D++","");
+            v2[i] = v2[i].replaceAll("\\D++\\d++","").replaceAll("\\D++","");
             Integer ver1 = Integer.parseInt(v1[i]);
             Integer ver2 = Integer.parseInt(v2[i]);
             if (ver1 != ver2) return ver1.compareTo(ver2);
