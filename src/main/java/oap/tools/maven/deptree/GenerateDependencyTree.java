@@ -50,5 +50,4 @@ public class GenerateDependencyTree {
         });
         System.out.println("========================= done =========================");
     }
-
 }
