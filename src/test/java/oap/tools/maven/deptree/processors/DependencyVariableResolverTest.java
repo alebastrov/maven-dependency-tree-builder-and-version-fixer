@@ -87,8 +87,9 @@ public class DependencyVariableResolverTest {
         resolver.readAndModifyPoms(pathOfTestResource(getClass(), "/oap/oap-alert-slack/effective.pom.txt").getParent());
 
         Map<String, String> latest = resolver.getLatestVersionByArtifact();
-        assertThat(latest).hasSize(4);
+        assertThat(latest).hasSize(5);
         assertThat(latest.get("com.github.flowctrl:slack-api")).isEqualTo("v1.2.0.RELEASE");
+        assertThat(latest.get("oap:oap-alert-slack")).isEqualTo("18.11.5.24");
         assertThat(latest.get("oap:oap-stdlib")).isEqualTo("18.11.5.24");
         assertThat(latest.get("org.projectlombok:lombok")).isEqualTo("1.18.28");
         assertThat(latest.get("org.slf4j:slf4j-api")).isEqualTo("2.0.7");
@@ -99,7 +100,7 @@ public class DependencyVariableResolverTest {
         assertThat(resolver.getProcessedArtifacts()).hasSize(2);
         assertThat(resolver.getProcessedArtifacts()).contains("oap:oap", "oap:oap-alert-slack");
 
-        assertThat(resolver.getLocationsByArtifacts()).hasSize(4);
+        assertThat(resolver.getLocationsByArtifacts()).hasSize(5);
         assertThat(resolver.getLocationsByArtifacts().get("oap:oap-stdlib:jar:18.11.5.24")).hasSize(0);
         List<Location> actual = new ArrayList<>(resolver.getLocationsByArtifacts().get("org.projectlombok:lombok:jar:1.18.28"));
         assertThat(actual).hasSize(1);
