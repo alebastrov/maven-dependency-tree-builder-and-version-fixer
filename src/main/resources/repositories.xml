@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <repositories>
+        <repository>git@github.com:oaplatform/oap.git</repository>
+        <repository>git@github.com:oaplatform/oap-mail.git</repository>
+        <repository>git@github.com:oaplatform/oap-tsv.git</repository>
+        <repository>git@github.com:oaplatform/oap-tree.git</repository>
+        <repository>git@github.com:oaplatform/oap-aerospike.git</repository>
+        <repository>git@github.com:oaplatform/oap-logstream.git</repository>
+        <repository>git@github.com:oaplatform/oap-storage.git</repository>
+        <repository>git@github.com:oaplatform/oap-statsdb.git</repository>
+        <repository>git@github.com:oaplatform/oap-ws.git</repository>
+
+        <repository>git@github.com:xenoss/xenoss.filex.git</repository>
+        <repository>git@github.com:xenoss/xenoss.logger.git</repository>
+        <repository>git@github.com:xenoss/xenoss.account.git</repository>
+        <repository>git@github.com:xenoss/xenoss.appdmp.git</repository>
+        <repository>git@github.com:xenoss/xenoss.audience.git</repository>
+        <repository>git@github.com:xenoss/xenoss.reporting.git</repository>
+        <repository>git@github.com:xenoss/xenoss.geo.git</repository>
+        <repository>git@github.com:xenoss/xenoss.dsp.git</repository>
+    </repositories>
+
+    <orders>
+        <inOrder>oap</inOrder>
+        <inOrder>oap-mail</inOrder>
+        <inOrder>oap-tsv</inOrder>
+        <inOrder>oap-tree</inOrder>
+        <inOrder>oap-aerospike</inOrder>
+        <inOrder>oap-logstream</inOrder>
+        <inOrder>oap-storage</inOrder>
+        <inOrder>oap-statsdb</inOrder>
+        <inOrder>oap-ws</inOrder>
+
+        <inOrder>xenoss.filex</inOrder>
+        <inOrder>xenoss.logger</inOrder>
+        <inOrder>xenoss.account</inOrder>
+        <inOrder>xenoss.appdmp</inOrder>
+        <inOrder>xenoss.audience</inOrder>
+        <inOrder>xenoss.reporting</inOrder>
+        <inOrder>xenoss.geo</inOrder>
+        <inOrder>xenoss.dsp</inOrder>
+    </orders>
+</project>

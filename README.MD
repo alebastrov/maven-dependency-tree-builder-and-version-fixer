@@ -91,4 +91,19 @@ tree.forEach( (k, v) -> {
 });
 ~~~
 
+## repositories.xml
+file should have repositories and folders order to make pull requests.
+~~~
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <repositories>
+        <repository>git@github.com:acme/repo2.git</repository>
+        <repository>git@github.com:acme/repo1.git</repository>
+    </repositories>
+    <orders>
+        <inOrder>repo1</inOrder>
+        <inOrder>repo2</inOrder>
+    </orders>
+</project>
+~~~
 

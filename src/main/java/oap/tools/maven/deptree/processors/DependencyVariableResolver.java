@@ -32,6 +32,8 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -92,6 +94,8 @@ public class DependencyVariableResolver {
     private Map<String, String> latestVersionByArtifact = new TreeMap<>();
     private Set<String> processedArtifacts = new HashSet<>();
     private Set<String> alreadyProcessed = new HashSet<>();
+    private Map<String, Integer> sequence = new HashMap<>();
+    private ModuleNamesComparator moduleNamesComparator = null;
 
     /**
      * Returns all locations of given artifact in form 'groupId:artifactId:jar:version'
@@ -411,6 +415,34 @@ public class DependencyVariableResolver {
         }
     }
 
+    /**
+     * This method defines the sequence of creating pull requests.
+     * As the modules are depending on each other, then we need to create PR's in the wright order.
+     *     List<String> moduleNames = Arrays.asList(gitPath.toFile().list());
+     *     moduleNames.sort(resolver.getModuleNamesComparator());
+     *     for (String folder : moduleNames) {
+     *         //git operations are here
+     *     }
+     * @param sequence
+     */
+    public void setSequence(String... sequence) {
+        AtomicInteger counter = new AtomicInteger();
+        Arrays.stream(sequence).forEach( module -> this.sequence.put(module, counter.incrementAndGet()));
+        moduleNamesComparator = new ModuleNamesComparator();
+    }
+
+    class ModuleNamesComparator implements Comparator<String> {
+        @Override
+        public int compare(String moduleName1, String moduleName2) {
+            Integer i1 = sequence.get(moduleName1);
+            Integer i2 = sequence.get(moduleName2);
+            if ( i1 == null || i2 == null ) {
+                return 0;
+            }
+            return i1.compareTo(i2);
+        }
+    }
+
     static class Tripple {
         String artifact;
         String newVersion;
@@ -592,5 +624,9 @@ public class DependencyVariableResolver {
 
     public Set<String> getAlreadyProcessed() {
         return alreadyProcessed;
+    }
+
+    public ModuleNamesComparator getModuleNamesComparator() {
+        return moduleNamesComparator;
     }
 }

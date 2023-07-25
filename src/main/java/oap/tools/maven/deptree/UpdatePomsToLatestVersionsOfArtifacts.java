@@ -3,8 +3,14 @@ package oap.tools.maven.deptree;
 
 import oap.tools.maven.deptree.processors.DependencyVariableResolver;
 import oap.tools.maven.deptree.processors.helpers.GitHelper;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static java.io.File.separator;
 import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitBranch;
@@ -16,85 +22,93 @@ import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitPush;
 
 public class UpdatePomsToLatestVersionsOfArtifacts {
 
-    public static void mainOap(String[] args) throws Exception {
-        String branchName = "pom-update-19072023-v6";
-        Path gitPath = Path.of("/Users/mac/tmp/checkoutTest/");
-        GitHelper.clone(gitPath, new String[]{
-                "git@github.com:oaplatform/oap-aerospike.git",
-                "git@github.com:oaplatform/oap-logstream.git",
-                "git@github.com:oaplatform/oap-mail.git",
-                "git@github.com:oaplatform/oap-statsdb.git",
-                "git@github.com:oaplatform/oap-storage.git",
-                "git@github.com:oaplatform/oap-tree.git",
-                "git@github.com:oaplatform/oap-tsv.git",
-                "git@github.com:oaplatform/oap-ws.git",
-                "git@github.com:oaplatform/oap.git"
-        });
-        for (String folder : gitPath.toFile().list()) {
-            Path path = Path.of(gitPath + separator + folder + separator);
-            if (path.toFile().isFile()) continue;
-            runGitCheckoutBranch(path, "master");
-            runGitBranch(path, "master");
-            runGitDeleteBranch(path, branchName);
-            runGitCreateBranch(path, branchName);
+    public static void main(String[] args) throws Exception {
+        if (args.length == 0 ) {
+            System.out.println("USAGE: " +
+                    "<master branch name> " +
+                    "<new branch name> " +
+                    "<commit message> " +
+                    "<working folder> " +
+                    "<path to repositories.xml>"
+            );
+            return;
         }
-        GitHelper.walkAndRunMavenCommands(gitPath);
+        String masterBranchName = "master";
+        String branchNameWithModifications = "pom-update-24072023-v3";
+        String gitCommitMessage = "checking new versions";
+        String workingFolder = "/Users/mac/tmp/xenoss/";
+        String pathToRepositories = "/Users/mac/tmp/xenoss/repositories.xml";
+        if (args.length == 5 ) {
+            masterBranchName = args[0];
+            branchNameWithModifications = args[1];
+            gitCommitMessage = args[2];
+            workingFolder = args[3];
+            pathToRepositories = args[4];
+            System.out.println(" parameters: " +
+                    "<master branch name> = " + masterBranchName +
+                    "<new branch name> = " + branchNameWithModifications +
+                    "<commit message> = " + gitCommitMessage +
+                    "<working folder> = " + workingFolder +
+                    "<pathToRepositories> = " + pathToRepositories
+            );
+        }
+        Path gitPath = Path.of( workingFolder );
+
+        List<String> repos = getGitRepositories(pathToRepositories);
+        List<String> moduleNames = getOrders(pathToRepositories);
+
+        GitHelper.clone(gitPath, repos.toArray(new String[0]));
+
         var resolver = new DependencyVariableResolver();
-        resolver.readAndModifyPoms(gitPath);
-        for (String folder : gitPath.toFile().list()) {
+
+        for (String folder : moduleNames) {
             Path path = Path.of(gitPath + separator + folder + separator);
             if (path.toFile().isFile()) continue;
-            runGitCommit(path, "bumping new versions");
-            runGitPush(path, branchName);
+            runGitCheckoutBranch(path, masterBranchName);
+            runGitBranch(path, masterBranchName);
+            runGitDeleteBranch(path, branchNameWithModifications);
+            runGitCreateBranch(path, branchNameWithModifications);
+        }
+
+        //very long operations
+        GitHelper.walkAndRunMavenCommands(gitPath);
+        resolver.readAndModifyPoms(gitPath);
+
+        for (String folder : moduleNames) {
+            Path path = Path.of(gitPath + separator + folder + separator);
+            if (path.toFile().isFile()) continue;
+            runGitCommit(path, gitCommitMessage);
+            runGitPush(path, branchNameWithModifications);
         }
     }
 
+    private static List<String> getGitRepositories( String pathToRepositories) throws Exception {
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        DocumentBuilder db = dbf.newDocumentBuilder();
 
-    public static void main(String[] args) throws Exception {
-        String branchName = "pom-update-21072023-v2";
-        Path gitPath = Path.of("/Users/mac/tmp/xenoss/");
-        if (true) {
-            GitHelper.clone(gitPath, new String[] {
-                    "git@github.com:oaplatform/oap-aerospike.git",
-                    "git@github.com:oaplatform/oap-logstream.git",
-                    "git@github.com:oaplatform/oap-mail.git",
-                    "git@github.com:oaplatform/oap-statsdb.git",
-                    "git@github.com:oaplatform/oap-storage.git",
-                    "git@github.com:oaplatform/oap-tree.git",
-                    "git@github.com:oaplatform/oap-tsv.git",
-                    "git@github.com:oaplatform/oap-ws.git",
-                    "git@github.com:oaplatform/oap.git",
+        Document doc = db.parse(pathToRepositories);
+        Element document = doc.getDocumentElement();
+        document.normalize();
 
-                    "git@github.com:xenoss/xenoss.dsp.git",
-                    "git@github.com:xenoss/xenoss.reporting.git",
-                    "git@github.com:xenoss/xenoss.geo.git",
-                    "git@github.com:xenoss/xenoss.audience.git",
-                    "git@github.com:xenoss/xenoss.filex.git",
-                    "git@github.com:xenoss/xenoss.account.git",
-                    "git@github.com:xenoss/xenoss.appdmp.git",
-                    "git@github.com:xenoss/xenoss.logger.git"
-            });
-        }
+        List<String> result = new ArrayList<>();
+        DependencyVariableResolver.scanNodes( document, "repository", node -> {
+           result.add(node.getTextContent().trim());
+        });
+        return result;
+    }
 
-        for (String folder : gitPath.toFile().list()) {
-            Path path = Path.of(gitPath + separator + folder + separator);
-            if (path.toFile().isFile()) continue;
-            runGitCheckoutBranch(path, "master");
-            runGitBranch(path, "master");
-            runGitDeleteBranch(path, branchName);
-            runGitCreateBranch(path, branchName);
-        }
-        //very long operation
-        GitHelper.walkAndRunMavenCommands(gitPath);
+    private static List<String> getOrders( String pathToRepositories) throws Exception {
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        DocumentBuilder db = dbf.newDocumentBuilder();
 
-        var resolver = new DependencyVariableResolver();
-        resolver.readAndModifyPoms(gitPath);
+        Document doc = db.parse(pathToRepositories);
+        Element document = doc.getDocumentElement();
+        document.normalize();
 
-        for (String folder : gitPath.toFile().list()) {
-            Path path = Path.of(gitPath + separator + folder + separator);
-            if (path.toFile().isFile()) continue;
-            runGitCommit(path, "bumping new versions");
-            runGitPush(path, branchName);
-        }
+        List<String> result = new ArrayList<>();
+        DependencyVariableResolver.scanNodes( document, "inOrder", node -> {
+            result.add(node.getTextContent().trim());
+        });
+        return result;
     }
 }
