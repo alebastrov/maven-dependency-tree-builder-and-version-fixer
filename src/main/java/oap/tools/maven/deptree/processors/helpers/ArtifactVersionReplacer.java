@@ -61,25 +61,6 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         this.pathToPom = pathToPom;
     }
 
-    public static void main(String[] args) throws Exception {
-        Location variable = new Location(
-                Path.of("/Users/mac/tmp/checkoutTest/oap-ws/oap-ws-openapi-maven-plugin/pom.xml"),
-                52,
-                TagWhere.VARIABLE
-        );
-        variable.setVariableName("oap.deps.maven-plugin-annotations.version");
-
-
-        Location version = new Location(
-                Path.of("/Users/mac/tmp/checkoutTest/oap/oap-stdlib/pom.xml"),
-                114,
-                TagWhere.VERSION
-        );
-        var replacer = new ArtifactVersionReplacer(variable.getPathToPom());
-        replacer.replace("org.apache.maven.plugin-tools:maven-plugin-annotations:jar:3.4", variable, "3.9.0");
-        replacer.close();
-    }
-
     public synchronized void openForModifications() throws Exception {
         if (ready) throw new IllegalArgumentException("You cannot call openForModifications twice");
         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();

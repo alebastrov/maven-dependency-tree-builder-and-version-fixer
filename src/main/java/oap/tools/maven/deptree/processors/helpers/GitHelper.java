@@ -22,21 +22,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 public class GitHelper {
-    private static Set<String> protectedBranches = new HashSet<>();
+    private static final Set<String> protectedBranches = new HashSet<>();
     static {
         protectedBranches.add("master");
         protectedBranches.add("dev");
         protectedBranches.add("develop");
-    }
-
-    public static void main(String[] args) throws Exception {
-        Path path = Path.of("/Users/mac/tmp/checkoutTest/oap-statsdb/pom.xml");
-        runGitFetch(path);
-        runGitCheckoutBranch(path, "master");
-        runGitDeleteBranch(path, "pom-update-18072023");
-        runGitCreateBranch(path, "pom-update-18072023");
-        runGitCommit(path, "bumping new versions");
-        runGitPush(path, "pom-update-18072023");
     }
 
     public static void walkAndRunMavenCommands(Path targetDirectory) throws IOException {
@@ -53,7 +43,7 @@ public class GitHelper {
                     System.out.println("Generating needed files for " + file.toString());
                     //run mvn dependency:tree > dependency.pom.txt
                     //run mvn help:effective-pom -Dverbose > effective.pom.txt
-//                    runMavenDependencyTree(file.toFile());
+                    runMavenDependencyTree(file.toFile());
                     runMavenEffectivePom(file.toFile());
                 }
                 return FileVisitResult.CONTINUE;
@@ -178,8 +168,6 @@ public class GitHelper {
                     .lines()
                     .collect(Collectors.joining("\n"));
             System.out.println("GIT DELETE BRANCH " + branchName + "\n" + path + "\n" + text);
-        } catch (Exception ex) {
-
         } finally {
             if (process != null) process.destroy();
         }

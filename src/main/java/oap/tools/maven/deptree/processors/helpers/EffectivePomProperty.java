@@ -1,8 +1,5 @@
 package oap.tools.maven.deptree.processors.helpers;
 
-import oap.tools.maven.deptree.processors.EffectivePomProcessor;
-
-import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -12,17 +9,17 @@ import java.util.regex.Pattern;
  * <oap.deps.httpcomponents.version>4.4.16</oap.deps.httpcomponents.version> <!-- oap:oap-ws-parent:${oap-ws.project.version}, line 84 -->
  */
 public class EffectivePomProperty {
-    private static Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++(\\d++)\\s+-->");
+    private static final Pattern effectivePomPropertyPattern = Pattern.compile("<([^>]++)>\\s*([^<]++)\\s*</\\1>\\s++<!--\\s++([^, ]++),\\s++line\\s++(\\d++)\\s+-->");
 
-    //line
+    // line itself: <variableName>version</variableName> <!-- <groupId>:<artifactId>:${<variableName>}, line <lineNumber> -->
     String line;
-    //oap.deps.httpcomponents.version
+    // <variableName>
     String name;
-    //4.4.16
+    // <version>
     String value;
-    //oap:oap-ws-parent
+    // <groupId>:<artifactId>
     String dependencyGroupAndArtifact;
-    //${oap-ws.project.version}
+    // ${<variableName>}
     String dependencyVariable;
     /**
      * reference to a pom where it is defined

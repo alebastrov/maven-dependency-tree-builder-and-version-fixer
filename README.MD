@@ -92,7 +92,7 @@ tree.forEach( (k, v) -> {
 ~~~
 
 ## repositories.xml
-file should have repositories and folders order to make pull requests.
+file should have repositories and folders order to make pull requests in valid order.
 ~~~
 <?xml version="1.0" encoding="UTF-8"?>
 <project>
@@ -106,4 +106,5 @@ file should have repositories and folders order to make pull requests.
     </orders>
 </project>
 ~~~
-
+## GitHelper.protectedBranches contains a list of branches, which cannot be deleted, so they're protected.
+now it's: master, dev, develop

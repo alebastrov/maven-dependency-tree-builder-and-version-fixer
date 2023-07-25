@@ -21,6 +21,7 @@ import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitDeleteB
 import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitPush;
 
 public class UpdatePomsToLatestVersionsOfArtifacts {
+    private static final DocumentBuilderFactory FACTORY = DocumentBuilderFactory.newInstance();
 
     public static void main(String[] args) throws Exception {
         if (args.length == 0 ) {
@@ -51,11 +52,14 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
                     "<working folder> = " + workingFolder +
                     "<pathToRepositories> = " + pathToRepositories
             );
+        } else {
+            System.out.println("There should be 5 parameters, but found " + args.length);
+            return;
         }
         Path gitPath = Path.of( workingFolder );
 
-        List<String> repos = getGitRepositories(pathToRepositories);
-        List<String> moduleNames = getOrders(pathToRepositories);
+        List<String> repos = getNodeText(pathToRepositories, "repository");
+        List<String> moduleNames = getNodeText(pathToRepositories, "inOrder");
 
         GitHelper.clone(gitPath, repos.toArray(new String[0]));
 
@@ -82,31 +86,15 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
         }
     }
 
-    private static List<String> getGitRepositories( String pathToRepositories) throws Exception {
-        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-        DocumentBuilder db = dbf.newDocumentBuilder();
+    private static List<String> getNodeText( String pathToRepositories, String nodeNameToRead) throws Exception {
+        DocumentBuilder db = FACTORY.newDocumentBuilder();
 
         Document doc = db.parse(pathToRepositories);
         Element document = doc.getDocumentElement();
         document.normalize();
 
         List<String> result = new ArrayList<>();
-        DependencyVariableResolver.scanNodes( document, "repository", node -> {
-           result.add(node.getTextContent().trim());
-        });
-        return result;
-    }
-
-    private static List<String> getOrders( String pathToRepositories) throws Exception {
-        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-        DocumentBuilder db = dbf.newDocumentBuilder();
-
-        Document doc = db.parse(pathToRepositories);
-        Element document = doc.getDocumentElement();
-        document.normalize();
-
-        List<String> result = new ArrayList<>();
-        DependencyVariableResolver.scanNodes( document, "inOrder", node -> {
+        DependencyVariableResolver.scanNodes( document, nodeNameToRead, node -> {
             result.add(node.getTextContent().trim());
         });
         return result;
