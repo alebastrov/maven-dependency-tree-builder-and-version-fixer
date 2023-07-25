@@ -86,6 +86,7 @@ import static java.io.File.separator;
  */
 public class DependencyVariableResolver {
     private static final Pattern VALID_XML_TAG = Pattern.compile("\\s*+<([^>]++)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
+    private static final Pattern VALID_VERSON_XML_TAG = Pattern.compile("\\s*+<(version)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
     private static final Pattern TAG_VERSION_PATTERN = Pattern.compile(".*?<version>\\$\\{([^}<]++)\\}</version>.*");
     public static final String ARTIFACT_SEPARATOR = ":";
     private XPathFactory xpathFactory = XPathFactory.newInstance();
@@ -481,7 +482,7 @@ public class DependencyVariableResolver {
         return new Tuple<>(pathWhereFound, result);
     }
 
-    /** Reads file and gets the row (single or several) which has given number
+    /** Reads file and gets the row (single or several) which has given number or more till version tag is read.
      * If row does not contain valid XML element, it reads next lines till the tag is closed
      * For instance for given file and line 3 it returns <version>${oap.deps.lombok}</version>
      * 1:   <groupId>org.projectlombok</groupId>
@@ -494,7 +495,7 @@ public class DependencyVariableResolver {
      * @param lineNumber
      * @return
      */
-    private String getLineWithVersionTag(Path pathToPom, int lineNumber) {
+    String getLineWithVersionTag(Path pathToPom, int lineNumber) {
         StringBuilder result = new StringBuilder();
         try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream( pathToPom.toFile() ), "UTF-8"));) {
             String line;
@@ -503,8 +504,10 @@ public class DependencyVariableResolver {
                 lineCounter++;
                 if (lineCounter == lineNumber) {
                     //check if line contains valid XML fragment
-                    Matcher matcher = VALID_XML_TAG.matcher(line.trim());
-                    if (matcher.find()) return line;
+                    Matcher matcher = VALID_VERSON_XML_TAG.matcher(line.trim());
+                    if (matcher.find()) {
+                        return line.trim();
+                    }
                     result.append(line.trim());
                 }
                 //looking for closing tag
@@ -520,7 +523,12 @@ public class DependencyVariableResolver {
         } catch (IOException ex) {
             throw new RuntimeException("Cannot read file: "+pathToPom.toString(), ex);
         }
-        return result.toString();
+        // remove garbage (other tags, not version)
+        Matcher matcher = VALID_VERSON_XML_TAG.matcher(result.toString());
+        if (matcher.find()) {
+            return matcher.group(0);
+        }
+        return result.toString().trim();
     }
 
     /**

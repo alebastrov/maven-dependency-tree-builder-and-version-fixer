@@ -22,12 +22,14 @@
         <dependency>
             <groupId>${project.parent.groupId}</groupId>
             <artifactId>oap-stdlib</artifactId>
-            <version>${project.parent.version}</version>
+            <version>30gr-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.antlr</groupId>
             <artifactId>antlr4-runtime</artifactId>
-            <version>${oap.deps.plugins.antlr4.version}</version>
+            <optional>true</optional><version>
+                30.gr.FINAL
+            </version><scope>test</scope>
         </dependency>
     </dependencies>
 

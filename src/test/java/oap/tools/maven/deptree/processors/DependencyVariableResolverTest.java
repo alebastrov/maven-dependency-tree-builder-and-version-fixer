@@ -64,7 +64,7 @@ public class DependencyVariableResolverTest {
 
         assertThat(loc.getPathToPom()).isEqualTo(path);
         assertThat(loc.getLineNumber()).isEqualTo(44);
-        assertThat(loc.getVariableName()).isNull();
+        assertThat(loc.getVariableName()).isEqualTo("oap.project.version");
         assertThat(loc.getWhere()).isEqualTo(TagWhere.VARIABLE);
     }
 
@@ -106,6 +106,18 @@ public class DependencyVariableResolverTest {
         assertThat(actual).hasSize(1);
         assertThat(actual.get(0).getVariableName()).isEqualTo("oap.deps.lombok.version");
         assertThat(actual.get(0).getWhere()).isEqualTo(TagWhere.VARIABLE);
+    }
+
+    @Test
+    public void getLineWithVersionTagInSingleRow() {
+        var version = resolver.getLineWithVersionTag(pathOfTestResource(getClass(), "/oap/oap-jpath/pom.xml"), 25);
+        assertThat(version).isEqualTo("<version>30gr-SNAPSHOT</version>");
+    }
+
+    @Test
+    public void getLineWithVersionTagInSeveralRows() {
+        var version = resolver.getLineWithVersionTag(pathOfTestResource(getClass(), "/oap/oap-jpath/pom.xml"), 30);
+        assertThat(version).isEqualTo("<version>30.gr.FINAL</version>");
     }
 
     public static Path pathOfTestResource(Class<?> contextClass, String resource ) {
