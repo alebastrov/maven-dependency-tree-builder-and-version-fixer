@@ -9,15 +9,21 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathFactory;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static oap.tools.maven.deptree.processors.DependencyVariableResolver.getDocumentFromEffectivePom;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -26,11 +32,13 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 public class DependencyVariableResolverTest {
+    private XPathFactory xpathFactory = XPathFactory.newInstance();
     @Spy
     private DependencyVariableResolver resolver = new DependencyVariableResolver();
 
@@ -87,7 +95,7 @@ public class DependencyVariableResolverTest {
     }
 
     @Test
-    public void testReadPoms() throws IOException {
+    public void testReadPoms() throws Exception {
         doNothing().when(resolver).modifyPomWithUpdatedVersions(anyMap());
         doReturn(false).when(resolver).pomShouldBeIgnored(anyString());
 
@@ -128,20 +136,69 @@ public class DependencyVariableResolverTest {
     }
 
     @Test
-    public void modifyShouldChangePom() throws Exception {
+    public void modifyShouldChangePom2Modifications() throws Exception {
         var replacer = mock(ArtifactVersionReplacer.class);
         doReturn(replacer).when(resolver).createReplacer(eq("/oap/oap-jpath/pom.xml"));
         Map<String, List<DependencyVariableResolver.Tripple>> modificationsByFile = new HashMap<>();
         DependencyVariableResolver.Tripple tripple = createTripple();
-        modificationsByFile.put("/oap/oap-jpath/pom.xml", List.of(tripple));
+        modificationsByFile.put("/oap/oap-jpath/pom.xml", List.of(tripple, tripple));
 
         resolver.modifyPomWithUpdatedVersions(modificationsByFile);
 
         InOrder inOrder = inOrder(replacer);
         inOrder.verify(replacer).openForModifications();
-        inOrder.verify(replacer).replace(tripple.artifact, tripple.location, tripple.newVersion);
+        inOrder.verify(replacer, times(2)).replace(tripple.artifact, tripple.location, tripple.newVersion);
         inOrder.verify(replacer).close();
         verifyNoMoreInteractions(replacer);
+    }
+
+    @Test
+    public void putOrphanLocation() {
+        Path pathToPom = pathOfTestResource(getClass(), "/oap/oap-template/pom.xml");
+        DependencyVariableResolver.Tuple<Document, Element> documentElementTuple = getDocumentFromEffectivePom(pathToPom.toFile().toString());
+
+        Document doc = documentElementTuple.getFirst();
+        XPath xpath = xpathFactory.newXPath();
+
+        var loc = resolver.putOrphanLocation(pathToPom, documentElementTuple, xpath);
+
+        assertThat(loc).isNotNull();
+        assertThat(loc.getPathToPom().toString()).endsWith("/oap/oap-template/pom.xml");
+        assertThat(loc.getLineNumber()).isEqualTo(56);
+        assertThat(loc.getWhere()).isEqualTo(TagWhere.VERSION);
+        assertThat(loc.getVariableName()).isNull();
+    }
+
+    @Test
+    public void evaluateVariableProjectVersion() {
+        Path pathToPom = pathOfTestResource(getClass(), "/oap/oap-template/pom.xml");
+        Set<Location> uniqueLocations = new HashSet<>();
+        Location loc = new Location(pathToPom, 123, TagWhere.VARIABLE);
+        loc.setVariableName("project.version");
+
+        resolver.evaluateVariable(uniqueLocations, loc, pathToPom.toString());
+
+        assertThat(loc.getLineNumber()).isZero();
+    }
+
+    @Test
+    public void evaluateVariable() {
+        Path pathToPom = pathOfTestResource(getClass(), "/oap/oap-template/pom.xml");
+        Set<Location> uniqueLocations = new HashSet<>();
+        Location loc = new Location(pathToPom, 123, TagWhere.VARIABLE);
+        loc.setVariableName("some.weird.variable");
+        Set<EffectivePomProperty> pomProperties = new HashSet<>();
+        pomProperties.add(new EffectivePomProperty("<some.weird.variable>0.0.8-build1234</some.weird.variable>  <!-- oap:oap:${oap.project.version}, line 117 -->"));
+        resolver.artifactsToFiles.put(pathOfTestResource(getClass(), "/oap/pom.xml").toString(), pomProperties);
+
+        var found = resolver.evaluateVariable(uniqueLocations, loc, pathToPom.toString());
+
+        assertThat(found).isTrue();
+        assertThat(loc.getPathToPom().toString()).endsWith("/oap/pom.xml");
+        assertThat(loc.getLineNumber()).isZero();
+        assertThat(loc.getVariableName()).isEqualTo("some.weird.variable");
+        assertThat(loc.getWhere()).isEqualTo(TagWhere.VARIABLE);
+        assertThat(uniqueLocations).hasSize(1);
     }
 
     @Test

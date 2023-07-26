@@ -91,7 +91,9 @@ public class DependencyVariableResolver {
     public static final String ARTIFACT_SEPARATOR = ":";
     private XPathFactory xpathFactory = XPathFactory.newInstance();
     private Map<String, Set<Location>> locationsByArtifacts = new TreeMap<>();
-    private Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
+
+    // path ->
+    Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
     private Map<String, String> latestVersionByArtifact = new TreeMap<>();
     private Set<String> processedArtifacts = new HashSet<>();
     private Set<String> alreadyProcessed = new HashSet<>();
@@ -177,7 +179,7 @@ public class DependencyVariableResolver {
      *
      * @param rootFolder
      */
-    public void readAndModifyPoms(Path rootFolder) throws IOException {
+    public void readAndModifyPoms(Path rootFolder) throws Exception {
         var linksToPoms = scanPoms(rootFolder, artifactsToFiles);
         Set<EffectivePomProperty> allProperties = new LinkedHashSet<>();
         Files.walkFileTree(rootFolder, new SimpleFileVisitor<>() {
@@ -326,7 +328,7 @@ public class DependencyVariableResolver {
         System.out.println("=============================== done =============================");
     }
 
-    private boolean evaluateVariable(Set<Location> uniqueLocations, Location value, String pathToPom) {
+    boolean evaluateVariable(Set<Location> uniqueLocations, Location value, String pathToPom) {
         if (value.getVariableName().equals("project.version") || value.getVariableName().equals("project.parent.version")) {
             value.setLineNumber(0);
             //special cases: go in parent effective.pom.txt and get version
@@ -349,29 +351,26 @@ public class DependencyVariableResolver {
             uniqueLocations.add(value);
             return true;
         }
-        else {
-            //in local module pom there is no variable definition, we have to go up and look for it
-            String levelUpPathToPom = Path.of(pathToPom).getParent().getParent()+separator+"pom.xml";
-            return evaluateVariable(uniqueLocations, value, levelUpPathToPom);
-        }
+        //in local module pom there is no variable definition, we have to go up and look for it
+        String levelUpPathToPom = Path.of(pathToPom).getParent().getParent()+separator+"pom.xml";
+        return evaluateVariable(uniqueLocations, value, levelUpPathToPom);
     }
 
-    private void putOrphanLocation(Path file, Tuple<Document, Element> documentElementTuple, XPath xpath) {
-        try {
-            String groupId = getTextFromXpath(xpath, "/project/groupId/text()", documentElementTuple.getSecond());
-            if (groupId.isEmpty()) groupId = getTextFromXpath(xpath, "/project/parent/groupId/text()", documentElementTuple.getSecond());
-            String artifactId = getTextFromXpath(xpath, "/project/artifactId/text()", documentElementTuple.getSecond());
-            String version = getTextFromXpath(xpath, "/project/version/text()", documentElementTuple.getSecond());
-            if (groupId.isEmpty() && artifactId.isEmpty()) return;
-            String line = getTextFromXpath(xpath, "/project/version/following::comment()[1]", documentElementTuple.getSecond());
-            Set<Location> locations = locationsByArtifacts.computeIfAbsent(groupId + ARTIFACT_SEPARATOR + artifactId + ARTIFACT_SEPARATOR + "jar" + ARTIFACT_SEPARATOR + version, k -> new LinkedHashSet<>());
-            Location location = new Location(Path.of(file.getParent().toString() + separator + "pom.xml"),
-                    Integer.parseInt(line.split(", line")[1].trim()),
-                    TagWhere.VERSION);
-            locations.add(location);
-        } catch (Exception ex) {
-            System.err.println(ex);
+    Location putOrphanLocation(Path file, Tuple<Document, Element> documentElementTuple, XPath xpath) {
+        String groupId = getTextFromXpath(xpath, "/project/groupId/text()", documentElementTuple.getSecond());
+        if (groupId.isEmpty()) groupId = getTextFromXpath(xpath, "/project/parent/groupId/text()", documentElementTuple.getSecond());
+        String artifactId = getTextFromXpath(xpath, "/project/artifactId/text()", documentElementTuple.getSecond());
+        String version = getTextFromXpath(xpath, "/project/version/text()", documentElementTuple.getSecond());
+        if (groupId.isEmpty() && artifactId.isEmpty()) {
+            return null;
         }
+        String line = getTextFromXpath(xpath, "/project/version/following::comment()[1]", documentElementTuple.getSecond());
+        Set<Location> locations = locationsByArtifacts.computeIfAbsent(groupId + ARTIFACT_SEPARATOR + artifactId + ARTIFACT_SEPARATOR + "jar" + ARTIFACT_SEPARATOR + version, k -> new LinkedHashSet<>());
+        Location location = new Location(Path.of(file.getParent().toString() + separator + "pom.xml"),
+                Integer.parseInt(line.split(", line")[1].trim()),
+                TagWhere.VERSION);
+        locations.add(location);
+        return location;
     }
 
     boolean pomShouldBeIgnored(String pomFilePath) {
@@ -389,23 +388,17 @@ public class DependencyVariableResolver {
         System.out.println("======================= updating artifacts =======================");
         Set<String> modifiedPomMinorVersions = new HashSet<>();
         modificationsByFile.forEach((key, modifications) -> {
-            var replacer = createReplacer(key);
-            replacer.minorVersionOfProjectInPomModified = modifiedPomMinorVersions;
-            try {
+            try (var replacer = createReplacer(key)){
+                replacer.minorVersionOfProjectInPomModified = modifiedPomMinorVersions;
                 replacer.openForModifications();
+                modifications.forEach(t -> {
+                    try {
+                        replacer.replace(t.artifact, t.location, t.newVersion);
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
             } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-            modifications.forEach(t -> {
-                try {
-                    replacer.replace(t.artifact, t.location, t.newVersion);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            });
-            try {
-                replacer.close();
-            } catch (IOException e) {
                 throw new RuntimeException(e);
             }
             System.out.println("Updated "+ key + " with " + modifications.size() + " modifications");

@@ -11,6 +11,7 @@
     </parent>
 
     <artifactId>oap-template</artifactId>
+    <version>1.2.3</version> <!-- oap:oap-template:${oap.project.version}, line 56 -->
 
     <dependencies>
         <dependency>
