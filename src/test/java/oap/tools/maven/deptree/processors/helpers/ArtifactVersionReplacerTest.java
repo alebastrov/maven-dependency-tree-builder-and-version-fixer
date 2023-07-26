@@ -1,6 +1,8 @@
 package oap.tools.maven.deptree.processors.helpers;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.mockito.Mockito;
 import org.w3c.dom.Element;
 
 import java.nio.file.Path;
@@ -9,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 
 public class ArtifactVersionReplacerTest {
@@ -94,6 +97,23 @@ public class ArtifactVersionReplacerTest {
         Element found = replacer.replaceMinorVersion("oap-ws.project.version");
         assertThat(found).isNotNull();
         assertThat(found.getTextContent()).isEqualTo("18.13.0.40-SNAPSHOT");
+    }
+
+    @Test
+    public void closeIsCalledViaTryWithResources() throws Exception {
+        Path pathToPom = pathOfTestResource(getClass(), "pom4.xml");
+        ArtifactVersionReplacer[] replacers = new ArtifactVersionReplacer[1];
+        try( var replacer = spy(new ArtifactVersionReplacer(pathToPom)) ) {
+            replacers[0] = replacer;
+            replacer.openForModifications();
+            replacer.replaceMinorVersion("oap-ws.project.version");
+        }
+
+        InOrder inOrder = Mockito.inOrder(replacers[0]);
+        inOrder.verify(replacers[0]).openForModifications();
+        inOrder.verify(replacers[0]).replaceMinorVersion("oap-ws.project.version");
+        inOrder.verify(replacers[0]).close();
+        verifyNoMoreInteractions(replacers[0]);
     }
 
     public static Path pathOfTestResource( Class<?> contextClass, String resource ) {

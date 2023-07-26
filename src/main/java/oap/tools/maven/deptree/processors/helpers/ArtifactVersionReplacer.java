@@ -1,5 +1,6 @@
 package oap.tools.maven.deptree.processors.helpers;
 
+import oap.tools.maven.deptree.processors.exceptions.XmlProcessingException;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
@@ -9,7 +10,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Result;
 import javax.xml.transform.Source;
 import javax.xml.transform.Transformer;
-import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
@@ -61,16 +61,19 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
         this.pathToPom = pathToPom;
     }
 
-    public synchronized void openForModifications() throws Exception {
+    public synchronized void openForModifications() throws XmlProcessingException {
         if (ready) throw new IllegalArgumentException("You cannot call openForModifications twice");
         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-        DocumentBuilder db = dbf.newDocumentBuilder();
-
-        doc = db.parse(pathToPom.toFile());
-        doc.setXmlStandalone(true);
-        XPathFactory xpathFactory = XPathFactory.newInstance();
-        xpath = xpathFactory.newXPath();
-        ready = true;
+        try {
+            DocumentBuilder db = dbf.newDocumentBuilder();
+            doc = db.parse(pathToPom.toFile());
+            doc.setXmlStandalone(true);
+            XPathFactory xpathFactory = XPathFactory.newInstance();
+            xpath = xpathFactory.newXPath();
+            ready = true;
+        } catch (Exception ex) {
+            throw new XmlProcessingException(ex);
+        }
     }
 
     public synchronized Element replace(String artifact, Location location, String newVersion) {
@@ -82,8 +85,8 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 replaceMinorVersionSuccess(
                         node,
                         () -> node.getTextContent().trim(),
-                        (version) -> replaceVariableInPropertiesWithIncrementing(getVariableName(version)),
-                        (n) -> result[0] = n
+                        version -> replaceVariableInPropertiesWithIncrementing(getVariableName(version)),
+                        n -> result[0] = n
                 );
                 return;
             }
@@ -103,7 +106,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                         result[0] = goUpAndIncrementMinorVersionInPomVariable(pathToPom, variableName);
                     }
                 } catch (XPathExpressionException e) {
-                    throw new RuntimeException(e);
+                    throw new XmlProcessingException(e);
                 }
             }
         });
@@ -152,7 +155,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                             });
                         }
                     } catch (XPathExpressionException e) {
-                        throw new RuntimeException(e);
+                        throw new XmlProcessingException(e);
                     }
                 }
             });
@@ -190,7 +193,7 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
             }
             return result;
         } catch (Exception e) {
-            throw new RuntimeException("Cannot locate a variable " + variableName, e);
+            throw new XmlProcessingException("Cannot locate a variable " + variableName, e);
         }
     }
 
@@ -215,8 +218,8 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 replaceMinorVersionSuccess(
                         propertyNode,
                         () -> propertyNode.getTextContent().trim(),
-                        (version) -> { throw new RuntimeException("Unknown value: " + version + " in variable " + variableName + " in " + pathToPom); },
-                        (n) -> result[0] = n
+                        version -> { throw new RuntimeException("Unknown value: " + version + " in variable " + variableName + " in " + pathToPom); },
+                        n -> result[0] = n
                 );
             }
         });
@@ -239,32 +242,32 @@ public class ArtifactVersionReplacer implements Closeable, AutoCloseable {
                 replaceMinorVersionSuccess(
                         propertyNode,
                         () -> propertyNode.getTextContent().trim(),
-                        (version) -> { throw new RuntimeException("Unknown state.... for "+variableName+" in " + pathToPom.toString()); },
-                        (n) -> result[0] = n
+                        version -> { throw new RuntimeException("Unknown state.... for "+variableName+" in " + pathToPom.toString()); },
+                        n -> result[0] = n
                 )
             );
         } catch (XPathExpressionException e) {
-            throw new RuntimeException(e);
+            throw new XmlProcessingException(e);
         }
         return result[0];
     }
 
     @Override
-    public synchronized void close() throws IOException {
+    public synchronized void close() {
         if (!ready) throw new IllegalStateException("You have to call openForModifications first");
-        if (leaveOriginalPom) {
-            //copy original pom to .bak
-            Path copied = Paths.get(pathToPom.toString() + ".bak");
-            Files.copy(pathToPom, copied, StandardCopyOption.REPLACE_EXISTING);
-        }
-        //write back pom.xml
         try {
+            if (leaveOriginalPom) {
+                //copy original pom to .bak
+                Path copied = Paths.get(pathToPom.toString() + ".bak");
+                Files.copy(pathToPom, copied, StandardCopyOption.REPLACE_EXISTING);
+            }
+            //write back pom.xml
             Transformer transformer = TransformerFactory.newInstance().newTransformer();
             Result output = new StreamResult(pathToPom.toFile());
             Source input = new DOMSource(doc);
             transformer.transform(input, output);
-        } catch (TransformerException e) {
-            throw new IOException(e);
+        } catch (Exception e) {
+            throw new XmlProcessingException(e);
         }
         ready = false;
     }
