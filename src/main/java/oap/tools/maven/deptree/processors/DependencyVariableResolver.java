@@ -85,19 +85,18 @@ import static java.io.File.separator;
  * USAGE: Just run 'readPom(root)' method. then call 'resolve(artifact)'
  */
 public class DependencyVariableResolver {
-    private static final Pattern VALID_XML_TAG = Pattern.compile("\\s*+<([^>]++)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
     private static final Pattern VALID_VERSON_XML_TAG = Pattern.compile("\\s*+<(version)>([^<]++)</\\1>\\s*+(<!--.*?-->)?\\s*+");
     private static final Pattern TAG_VERSION_PATTERN = Pattern.compile(".*?<version>\\$\\{([^}<]++)\\}</version>.*");
     public static final String ARTIFACT_SEPARATOR = ":";
-    private XPathFactory xpathFactory = XPathFactory.newInstance();
-    private Map<String, Set<Location>> locationsByArtifacts = new TreeMap<>();
+    private final XPathFactory xpathFactory = XPathFactory.newInstance();
+    private final Map<String, Set<Location>> locationsByArtifacts = new TreeMap<>();
 
     // path ->
     Map<String, Set<EffectivePomProperty>> artifactsToFiles = new HashMap<>();
     private Map<String, String> latestVersionByArtifact = new TreeMap<>();
-    private Set<String> processedArtifacts = new HashSet<>();
-    private Set<String> alreadyProcessed = new HashSet<>();
-    private Map<String, Integer> sequence = new HashMap<>();
+    private final Set<String> processedArtifacts = new HashSet<>();
+    private final Set<String> alreadyProcessed = new HashSet<>();
+    private final Map<String, Integer> sequence = new HashMap<>();
     private ModuleNamesComparator moduleNamesComparator = null;
 
     /**
@@ -186,7 +185,7 @@ public class DependencyVariableResolver {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 if(pomShouldBeIgnored(file.toString())){
-//                    System.out.println("Skipping effective pom.xml file for " + file.toString());
+                    System.out.println("Skipping effective pom.xml file for " + file.toString());
                     return FileVisitResult.CONTINUE;
                 }
                 if (file.toString().endsWith(separator + "effective.pom.txt") && alreadyProcessed.add(file.toString())) {
@@ -339,7 +338,7 @@ public class DependencyVariableResolver {
             value.setPathToPom(Path.of(pathToPom));
             value.setLineNumber(0);
             //we reached the top pom and found nothing
-            return true;
+            return false;
         }
         Optional<EffectivePomProperty> variable = propertySet.getSecond()
                 .stream()
@@ -374,9 +373,10 @@ public class DependencyVariableResolver {
     }
 
     boolean pomShouldBeIgnored(String pomFilePath) {
-        return pomFilePath.contains(separator + "target" + separator)
+        return pomFilePath != null &&
+                ( pomFilePath.contains(separator + "target" + separator)
                 || pomFilePath.contains(separator + "src" + separator)
-                || pomFilePath.contains(separator + "resources" + separator);
+                || pomFilePath.contains(separator + "resources" + separator));
     }
 
     /**
@@ -430,6 +430,7 @@ public class DependencyVariableResolver {
      */
     public void setSequence(String... sequence) {
         AtomicInteger counter = new AtomicInteger();
+        this.sequence.clear();
         Arrays.stream(sequence).forEach( module -> this.sequence.put(module, counter.incrementAndGet()));
         moduleNamesComparator = new ModuleNamesComparator();
     }

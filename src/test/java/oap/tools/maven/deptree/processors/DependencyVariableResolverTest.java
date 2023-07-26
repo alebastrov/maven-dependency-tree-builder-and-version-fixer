@@ -27,7 +27,6 @@ import static oap.tools.maven.deptree.processors.DependencyVariableResolver.getD
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
@@ -38,7 +37,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 public class DependencyVariableResolverTest {
-    private XPathFactory xpathFactory = XPathFactory.newInstance();
+    private final XPathFactory xpathFactory = XPathFactory.newInstance();
     @Spy
     private DependencyVariableResolver resolver = new DependencyVariableResolver();
 
@@ -49,9 +48,12 @@ public class DependencyVariableResolverTest {
 
         assertThat(artifacts).hasSize(22).containsKeys("oap:oap-ws-testing", "oap:oap-ws-sso-api-default");
         assertThat(variables.values()).hasSize(5);
-        variables.forEach( (key,value) -> {
+        variables.forEach( (key, value) -> {
             if (key.endsWith("/oap/pom.xml")) {
-                assertThat(value).hasSize(48);
+                assertThat(value).hasSize(50).contains(
+                    new EffectivePomProperty("<some.weird.variable>0.0.8-build1234</some.weird.variable>  <!-- oap:oap:${oap.project.version}, line 117 -->"),
+                    new EffectivePomProperty("<other.odd.variable>1.8.3</other.odd.variable>  <!-- oap:oap:${other.odd.variable}, line 118 -->")
+                );
             }
             if (key.endsWith("/oap-ws/pom.xml")) {
                 assertThat(value).hasSize(21).contains(new EffectivePomProperty("<oap.deps.oap.version>18.11.5.23</oap.deps.oap.version> <!-- oap:oap-ws:1, line 144 -->"));
@@ -116,7 +118,7 @@ public class DependencyVariableResolverTest {
         assertThat(resolver.getProcessedArtifacts()).contains("oap:oap", "oap:oap-alert-slack");
 
         assertThat(resolver.getLocationsByArtifacts()).hasSize(5);
-        assertThat(resolver.getLocationsByArtifacts().get("oap:oap-stdlib:jar:18.11.5.24")).hasSize(0);
+        assertThat(resolver.getLocationsByArtifacts().get("oap:oap-stdlib:jar:18.11.5.24")).isEmpty();
         List<Location> actual = new ArrayList<>(resolver.getLocationsByArtifacts().get("org.projectlombok:lombok:jar:1.18.28"));
         assertThat(actual).hasSize(1);
         assertThat(actual.get(0).getVariableName()).isEqualTo("oap.deps.lombok.version");
@@ -138,7 +140,7 @@ public class DependencyVariableResolverTest {
     @Test
     public void modifyShouldChangePom2Modifications() throws Exception {
         var replacer = mock(ArtifactVersionReplacer.class);
-        doReturn(replacer).when(resolver).createReplacer(eq("/oap/oap-jpath/pom.xml"));
+        doReturn(replacer).when(resolver).createReplacer("/oap/oap-jpath/pom.xml");
         Map<String, List<DependencyVariableResolver.Tripple>> modificationsByFile = new HashMap<>();
         DependencyVariableResolver.Tripple tripple = createTripple();
         modificationsByFile.put("/oap/oap-jpath/pom.xml", List.of(tripple, tripple));
@@ -182,23 +184,74 @@ public class DependencyVariableResolverTest {
     }
 
     @Test
-    public void evaluateVariable() {
+    public void evaluateVariableSamePom() {
         Path pathToPom = pathOfTestResource(getClass(), "/oap/oap-template/pom.xml");
         Set<Location> uniqueLocations = new HashSet<>();
         Location loc = new Location(pathToPom, 123, TagWhere.VARIABLE);
         loc.setVariableName("some.weird.variable");
         Set<EffectivePomProperty> pomProperties = new HashSet<>();
         pomProperties.add(new EffectivePomProperty("<some.weird.variable>0.0.8-build1234</some.weird.variable>  <!-- oap:oap:${oap.project.version}, line 117 -->"));
-        resolver.artifactsToFiles.put(pathOfTestResource(getClass(), "/oap/pom.xml").toString(), pomProperties);
+        resolver.artifactsToFiles.put(pathOfTestResource(getClass(), "/oap/oap-template/pom.xml").toString(), pomProperties);
+
+        var found = resolver.evaluateVariable(uniqueLocations, loc, pathToPom.toString());
+
+        assertThat(found).isTrue();
+        assertThat(loc.getPathToPom().toString()).endsWith("/oap/oap-template/pom.xml");
+        assertThat(loc.getLineNumber()).isZero();
+        assertThat(loc.getVariableName()).isEqualTo("some.weird.variable");
+        assertThat(loc.getWhere()).isEqualTo(TagWhere.VARIABLE);
+        assertThat(uniqueLocations).hasSize(1);
+    }
+
+    @Test
+    public void evaluateVariableUpperLevelPom() {
+        Path pathToPom = pathOfTestResource(getClass(), "/oap/oap-template/pom.xml");
+        Set<Location> uniqueLocations = new HashSet<>();
+        Location loc = new Location(pathToPom, 118, TagWhere.VARIABLE);
+        loc.setVariableName("other.odd.variable");
+        Set<EffectivePomProperty> upperLevelPomProperties = new HashSet<>();
+        upperLevelPomProperties.add(new EffectivePomProperty("<other.odd.variable>0.0.8-build1234</other.odd.variable>  <!-- oap:oap:${other.odd.variable}, line 118 -->"));
+        resolver.artifactsToFiles.put(pathOfTestResource(getClass(), "/oap/oap-template/pom.xml").toString(), new HashSet<>());
+        resolver.artifactsToFiles.put(pathOfTestResource(getClass(), "/oap/pom.xml").toString(), upperLevelPomProperties);
 
         var found = resolver.evaluateVariable(uniqueLocations, loc, pathToPom.toString());
 
         assertThat(found).isTrue();
         assertThat(loc.getPathToPom().toString()).endsWith("/oap/pom.xml");
         assertThat(loc.getLineNumber()).isZero();
-        assertThat(loc.getVariableName()).isEqualTo("some.weird.variable");
+        assertThat(loc.getVariableName()).isEqualTo("other.odd.variable");
         assertThat(loc.getWhere()).isEqualTo(TagWhere.VARIABLE);
         assertThat(uniqueLocations).hasSize(1);
+    }
+
+    @Test
+    public void evaluateVariableNoPomDefiningVariable() {
+        Path pathToPom = pathOfTestResource(getClass(), "/oap/oap-template/pom.xml");
+        Set<Location> uniqueLocations = new HashSet<>();
+        Location loc = new Location(pathToPom, 118, TagWhere.VARIABLE);
+        loc.setVariableName("not.defined.variable");
+        Set<EffectivePomProperty> upperLevelPomProperties = new HashSet<>();
+        resolver.artifactsToFiles.put(pathOfTestResource(getClass(), "/oap/oap-template/pom.xml").toString(), new HashSet<>());
+        resolver.artifactsToFiles.put(pathOfTestResource(getClass(), "/oap/pom.xml").toString(), upperLevelPomProperties);
+
+        var found = resolver.evaluateVariable(uniqueLocations, loc, pathToPom.toString());
+
+        assertThat(found).isFalse();
+        assertThat(loc.getLineNumber()).isZero();
+        assertThat(loc.getWhere()).isEqualTo(TagWhere.VARIABLE);
+        assertThat(uniqueLocations).isEmpty();
+    }
+
+    @Test
+    public void setSequenceShouldInitializeComparator() {
+        assertThat(resolver.getModuleNamesComparator()).isNull();
+
+        resolver.setSequence( "b", "c", "z", "a" );
+
+        assertThat(resolver.getModuleNamesComparator()).isNotNull();
+        var toSort = new ArrayList<>(List.of( "y", "a", "b", "c", "z", "x" ));
+        toSort.sort(resolver.getModuleNamesComparator());
+        assertThat(toSort).hasSameElementsAs(List.of("b", "c", "z", "a", "y", "x" ));
     }
 
     @Test
@@ -207,8 +260,19 @@ public class DependencyVariableResolverTest {
 
         resolver.modifyPomWithUpdatedVersions(modificationsByFile);
 
-        verify(resolver).modifyPomWithUpdatedVersions(eq(modificationsByFile));
+        verify(resolver).modifyPomWithUpdatedVersions(modificationsByFile);
         verifyNoMoreInteractions(resolver);
+    }
+
+    @Test
+    public void pomShouldBeIgnored() {
+        assertThat(resolver.pomShouldBeIgnored("/target/")).isTrue();
+        assertThat(resolver.pomShouldBeIgnored("/src/")).isTrue();
+        assertThat(resolver.pomShouldBeIgnored("/resources/")).isTrue();
+
+        assertThat(resolver.pomShouldBeIgnored("/taken/")).isFalse();
+        assertThat(resolver.pomShouldBeIgnored(null)).isFalse();
+        assertThat(resolver.pomShouldBeIgnored("")).isFalse();
     }
 
     private DependencyVariableResolver.Tripple createTripple() {

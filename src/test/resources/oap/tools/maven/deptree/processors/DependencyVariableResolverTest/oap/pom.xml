@@ -115,5 +115,6 @@
         <oap.deps.undertow.version>2.3.7.Final</oap.deps.undertow.version>
         <oap.deps.affinity>3.23.3</oap.deps.affinity>
         <some.weird.variable>0.0.8-build1234</some.weird.variable>
+        <other.odd.variable>1.8.3</other.odd.variable>
     </properties>
 </project>
