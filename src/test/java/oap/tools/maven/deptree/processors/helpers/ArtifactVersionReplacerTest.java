@@ -96,7 +96,7 @@ public class ArtifactVersionReplacerTest {
         replacer.openForModifications();
         Element found = replacer.replaceMinorVersion("oap-ws.project.version");
         assertThat(found).isNotNull();
-        assertThat(found.getTextContent()).isEqualTo("18.13.0.40-SNAPSHOT");
+        assertThat(found.getTextContent()).isEqualTo("18.13.0.43-SNAPSHOT");
     }
 
     @Test
