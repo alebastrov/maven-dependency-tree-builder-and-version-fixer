@@ -380,18 +380,23 @@ public class DependencyVariableResolver {
                 || pomFilePath.contains(separator + "resources" + separator);
     }
 
+    /**
+     * Takes a pom (key) and performs modifications. Each modification has definition which artifact has to be updated,
+     * latest version of artifact, and location in which tag it is located (variable or version).
+     * @param modificationsByFile
+     */
     void modifyPomWithUpdatedVersions(Map<String, List<Tripple>> modificationsByFile) {
         System.out.println("======================= updating artifacts =======================");
         Set<String> modifiedPomMinorVersions = new HashSet<>();
-        modificationsByFile.forEach((key, value) -> {
-            var replacer = new ArtifactVersionReplacer(Path.of(key));
+        modificationsByFile.forEach((key, modifications) -> {
+            var replacer = createReplacer(key);
             replacer.minorVersionOfProjectInPomModified = modifiedPomMinorVersions;
             try {
                 replacer.openForModifications();
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
-            value.forEach(t -> {
+            modifications.forEach(t -> {
                 try {
                     replacer.replace(t.artifact, t.location, t.newVersion);
                 } catch (Exception e) {
@@ -403,8 +408,12 @@ public class DependencyVariableResolver {
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
-            System.out.println("Updated "+ key + " with " + value.size() + " modifications");
+            System.out.println("Updated "+ key + " with " + modifications.size() + " modifications");
         });
+    }
+
+    ArtifactVersionReplacer createReplacer(String key) {
+        return new ArtifactVersionReplacer(Path.of(key));
     }
 
     public static String getTextFromXpath(XPath xpath, String expression, Element root) {

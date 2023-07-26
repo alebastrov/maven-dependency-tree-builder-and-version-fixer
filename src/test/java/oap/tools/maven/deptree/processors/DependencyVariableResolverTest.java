@@ -1,10 +1,12 @@
 package oap.tools.maven.deptree.processors;
 
+import oap.tools.maven.deptree.processors.helpers.ArtifactVersionReplacer;
 import oap.tools.maven.deptree.processors.helpers.EffectivePomProperty;
 import oap.tools.maven.deptree.processors.helpers.Location;
 import oap.tools.maven.deptree.processors.helpers.TagWhere;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -19,8 +21,13 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 public class DependencyVariableResolverTest {
@@ -118,6 +125,41 @@ public class DependencyVariableResolverTest {
     public void getLineWithVersionTagInSeveralRows() {
         var version = resolver.getLineWithVersionTag(pathOfTestResource(getClass(), "/oap/oap-jpath/pom.xml"), 30);
         assertThat(version).isEqualTo("<version>30.gr.FINAL</version>");
+    }
+
+    @Test
+    public void modifyShouldChangePom() throws Exception {
+        var replacer = mock(ArtifactVersionReplacer.class);
+        doReturn(replacer).when(resolver).createReplacer(eq("/oap/oap-jpath/pom.xml"));
+        Map<String, List<DependencyVariableResolver.Tripple>> modificationsByFile = new HashMap<>();
+        DependencyVariableResolver.Tripple tripple = createTripple();
+        modificationsByFile.put("/oap/oap-jpath/pom.xml", List.of(tripple));
+
+        resolver.modifyPomWithUpdatedVersions(modificationsByFile);
+
+        InOrder inOrder = inOrder(replacer);
+        inOrder.verify(replacer).openForModifications();
+        inOrder.verify(replacer).replace(tripple.artifact, tripple.location, tripple.newVersion);
+        inOrder.verify(replacer).close();
+        verifyNoMoreInteractions(replacer);
+    }
+
+    @Test
+    public void modifyShouldNotChangePom() {
+        Map<String, List<DependencyVariableResolver.Tripple>> modificationsByFile = new HashMap<>();
+
+        resolver.modifyPomWithUpdatedVersions(modificationsByFile);
+
+        verify(resolver).modifyPomWithUpdatedVersions(eq(modificationsByFile));
+        verifyNoMoreInteractions(resolver);
+    }
+
+    private DependencyVariableResolver.Tripple createTripple() {
+        DependencyVariableResolver.Tripple tripple = new DependencyVariableResolver.Tripple();
+        tripple.location = new Location(pathOfTestResource(getClass(), "/oap/oap-jpath/pom.xml"), 242, TagWhere.VERSION);
+        tripple.artifact = "org.xmas:mr.santa.claus";
+        tripple.newVersion = "0.0.9";
+        return tripple;
     }
 
     public static Path pathOfTestResource(Class<?> contextClass, String resource ) {
