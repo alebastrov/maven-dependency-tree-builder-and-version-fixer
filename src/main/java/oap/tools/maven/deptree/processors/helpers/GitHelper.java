@@ -22,6 +22,7 @@ public class GitHelper {
         System.out.println(message + text);
     };
     private static final Set<String> protectedBranches = new HashSet<>();
+    private final RuntimeProcessExecutor executor;
 
     static {
         protectedBranches.add("master");
@@ -29,73 +30,80 @@ public class GitHelper {
         protectedBranches.add("develop");
     }
 
-    public static void runGitFetch(Path path) throws IOException {
+    public GitHelper() {
+        this(new RuntimeProcessExecutor());
+    }
+    public GitHelper(RuntimeProcessExecutor executor) {
+        this.executor = executor;
+    }
+
+    public void runGitFetch(Path path) throws IOException {
         File directory = path.toFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"git", "fetch", "-p"},
                 directory,
                 messagePrinter,
                 "GIT FETCH " + "\n" + directory + "\n");
     }
 
-    public static void runGitCheckoutBranch(Path path, String branchName) throws IOException {
+    public void runGitCheckoutBranch(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         File directory = path.toFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"git", "checkout", branchName, "-f"},
                 directory,
                 messagePrinter,
                 "GIT CHECKOUT " + branchName + "\n" + path + "\n");
     }
 
-    public static void runGitBranch(Path path, String branchName) throws IOException {
+    public void runGitBranch(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         File directory = path.toFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"git", branchName},
                 directory,
                 messagePrinter,
                 "GIT BRANCH " + branchName + "\n" + path + "\n");
     }
 
-    public static void runGitDeleteBranch(Path path, String branchName) throws IOException {
+    public void runGitDeleteBranch(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         if (protectedBranches.contains(branchName)) {
             System.out.println("Branch " + branchName + " is protected!");
             return;
         }
         File directory = path.toFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"git", "branch", "-D", branchName},
                 directory,
                 messagePrinter,
                 "GIT DELETE BRANCH " + branchName + "\n" + path + "\n");
     }
 
-    public static void runGitCreateBranch(Path path, String branchName) throws IOException {
+    public void runGitCreateBranch(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         File directory = path.toFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"git", "checkout", "-b", branchName},
                 directory,
                 messagePrinter,
                 "GIT CREATE BRANCH " + branchName + "\n" + path + "\n");
     }
 
-    public static void runGitCommit(Path path, String message) throws IOException {
+    public void runGitCommit(Path path, String message) throws IOException {
         Objects.requireNonNull(message);
         File directory = path.toFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"git", "commit", "-a", "-m", message},
                 directory,
                 messagePrinter,
                 "GIT COMMIT " + "\n" + path + "\n");
     }
 
-    public static void runGitPush(Path path, String branchName) throws IOException {
+    public void runGitPush(Path path, String branchName) throws IOException {
         Objects.requireNonNull(branchName);
         File directory = path.toFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"git", "push", "-u", "origin", branchName},
                 directory,
                 messagePrinter,

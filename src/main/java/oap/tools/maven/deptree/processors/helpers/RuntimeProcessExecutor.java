@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 
 public class RuntimeProcessExecutor {
-    public static void runProcess(String[] command, File workingDirectory, BiConsumer<Process, String> consumer, String message) throws IOException {
+    public void runProcess(String[] command, File workingDirectory, BiConsumer<Process, String> consumer, String message) throws IOException {
         if (!workingDirectory.isDirectory()) throw new GitException("Not a directory: " + workingDirectory.toString());
         Process process = null;
         try {

@@ -14,12 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static java.io.File.separator;
-import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitBranch;
-import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitCheckoutBranch;
-import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitCommit;
-import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitCreateBranch;
-import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitDeleteBranch;
-import static oap.tools.maven.deptree.processors.helpers.GitHelper.runGitPush;
 
 public class UpdatePomsToLatestVersionsOfArtifacts {
     private static final DocumentBuilderFactory FACTORY = DocumentBuilderFactory.newInstance();
@@ -62,29 +56,31 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
         List<String> moduleNames = getNodeText(pathToRepositories, "inOrder");
 
         String[] urls = repos.toArray(new String[0]);
-        MavenHelper.runMvnClone(gitPath, urls);
+        new MavenHelper().runMvnClone(gitPath, urls);
 
         var resolver = new DependencyVariableResolver();
 
         for (String folder : moduleNames) {
             Path path = Path.of(gitPath + separator + folder + separator);
             if (path.toFile().isFile()) continue;
-            GitHelper.runGitFetch(path);
-            runGitCheckoutBranch(path, masterBranchName);
-            runGitBranch(path, masterBranchName);
-            runGitDeleteBranch(path, branchNameWithModifications);
-            runGitCreateBranch(path, branchNameWithModifications);
+            GitHelper gitHelper = new GitHelper();
+            gitHelper.runGitFetch(path);
+            gitHelper.runGitCheckoutBranch(path, masterBranchName);
+            gitHelper.runGitBranch(path, masterBranchName);
+            gitHelper.runGitDeleteBranch(path, branchNameWithModifications);
+            gitHelper.runGitCreateBranch(path, branchNameWithModifications);
         }
 
         //very long operations
-        MavenHelper.walkAndRunMavenCommands(gitPath);
+        new MavenHelper().walkAndRunMavenCommands(gitPath);
         resolver.readAndModifyPoms(gitPath);
 
+        GitHelper gitHelper = new GitHelper();
         for (String folder : moduleNames) {
             Path path = Path.of(gitPath + separator + folder + separator);
             if (path.toFile().isFile()) continue;
-            runGitCommit(path, gitCommitMessage);
-            runGitPush(path, branchNameWithModifications);
+            gitHelper.runGitCommit(path, gitCommitMessage);
+            gitHelper.runGitPush(path, branchNameWithModifications);
         }
     }
 

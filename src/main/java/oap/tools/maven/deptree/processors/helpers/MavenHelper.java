@@ -12,6 +12,15 @@ import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
 public class MavenHelper {
+    private final RuntimeProcessExecutor executor;
+
+    public MavenHelper() {
+        this(new RuntimeProcessExecutor());
+    }
+    public MavenHelper(RuntimeProcessExecutor executor) {
+        this.executor = executor;
+    }
+
     private static final BiConsumer<Process, String> messagePrinter = (process, message) -> {
         if (message == null) return;
         String text = RuntimeProcessExecutor.readOutput(process.getInputStream())
@@ -20,7 +29,7 @@ public class MavenHelper {
         System.out.println(message + text);
     };
 
-    public static void walkAndRunMavenCommands(Path targetDirectory) throws IOException {
+    public void walkAndRunMavenCommands(Path targetDirectory) throws IOException {
         //we need run 2 maven commands on each pom.xml file
         File directory = targetDirectory.toFile();
         if (!directory.exists() || !directory.isDirectory()) {
@@ -43,9 +52,9 @@ public class MavenHelper {
         });
     }
 
-    private static void runMavenEffectivePom(File pomFile) throws IOException {
+    private void runMavenEffectivePom(File pomFile) throws IOException {
         File directory = pomFile.getParentFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"mvn", "help:effective-pom", "-Dverbose"},
                 directory,
                 (process, message) -> {
@@ -61,9 +70,9 @@ public class MavenHelper {
                 null);
     }
 
-    private static void runMavenDependencyTree(File pomFile) throws IOException {
+    private void runMavenDependencyTree(File pomFile) throws IOException {
         File directory = pomFile.getParentFile();
-        RuntimeProcessExecutor.runProcess(
+        executor.runProcess(
                 new String[]{"mvn", "dependency:tree"},
                 directory,
                 (process, message) -> {
@@ -79,7 +88,7 @@ public class MavenHelper {
                 null);
     }
 
-    public static void runMvnClone(Path targetDirectory, String... urls) throws IOException {
+    public void runMvnClone(Path targetDirectory, String... urls) throws IOException {
         //check target directory exists
         File directory = targetDirectory.toFile();
         if (!directory.exists() || !directory.isDirectory()) {
@@ -89,7 +98,7 @@ public class MavenHelper {
         String branchName = "master";
         // clone the repositories
         for(String url : urls) {
-            RuntimeProcessExecutor.runProcess(
+            executor.runProcess(
                     new String[]{"git", "clone", "--branch", branchName, url},
                     directory,
                     messagePrinter,
