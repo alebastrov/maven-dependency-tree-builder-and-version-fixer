@@ -57,17 +57,17 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
             return;
         }
         Path gitPath = Path.of( workingFolder );
-
         List<String> repos = getNodeText(pathToRepositories, "repository");
         List<String> moduleNames = getNodeText(pathToRepositories, "inOrder");
 
-        GitHelper.clone(gitPath, repos.toArray(new String[0]));
+        GitHelper.runMvnClone(gitPath, repos.toArray(new String[0]));
 
         var resolver = new DependencyVariableResolver();
 
         for (String folder : moduleNames) {
             Path path = Path.of(gitPath + separator + folder + separator);
             if (path.toFile().isFile()) continue;
+            GitHelper.runGitFetch(path);
             runGitCheckoutBranch(path, masterBranchName);
             runGitBranch(path, masterBranchName);
             runGitDeleteBranch(path, branchNameWithModifications);
