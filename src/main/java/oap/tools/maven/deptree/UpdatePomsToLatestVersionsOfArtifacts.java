@@ -3,6 +3,7 @@ package oap.tools.maven.deptree;
 
 import oap.tools.maven.deptree.processors.DependencyVariableResolver;
 import oap.tools.maven.deptree.processors.helpers.GitHelper;
+import oap.tools.maven.deptree.processors.helpers.MavenHelper;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
@@ -60,7 +61,8 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
         List<String> repos = getNodeText(pathToRepositories, "repository");
         List<String> moduleNames = getNodeText(pathToRepositories, "inOrder");
 
-        GitHelper.runMvnClone(gitPath, repos.toArray(new String[0]));
+        String[] urls = repos.toArray(new String[0]);
+        MavenHelper.runMvnClone(gitPath, urls);
 
         var resolver = new DependencyVariableResolver();
 
@@ -75,7 +77,7 @@ public class UpdatePomsToLatestVersionsOfArtifacts {
         }
 
         //very long operations
-        GitHelper.walkAndRunMavenCommands(gitPath);
+        MavenHelper.walkAndRunMavenCommands(gitPath);
         resolver.readAndModifyPoms(gitPath);
 
         for (String folder : moduleNames) {
