@@ -202,11 +202,7 @@ public class DependencyNode implements Serializable {
         } else if (!artifactId.equals(other.artifactId)) {
             return false;
         }
-        if (childNodes == null) {
-            if (other.childNodes != null) {
-                return false;
-            }
-        } else if (!childNodes.equals(other.childNodes)) {
+        if (!childNodes.equals(other.childNodes)) {
             return false;
         }
         if (classifier == null) {
@@ -251,9 +247,7 @@ public class DependencyNode implements Serializable {
             if (other.version != null) {
                 return false;
             }
-        } else if (!version.equals(other.version)) {
-            return false;
-        }
+        } else return version.equals(other.version);
         return true;
     }
 

@@ -26,7 +26,6 @@ package oap.tools.maven.deptree.core;
  */
 public class StandardTextVisitor extends AbstractTextVisitor {
 
-
     @Override
     public String getTreeSymbols(DependencyNode node) {
         if(node == node.getParent().getLastChildNode()) {

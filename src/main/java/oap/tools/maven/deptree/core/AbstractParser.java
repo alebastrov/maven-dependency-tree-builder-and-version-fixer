@@ -41,7 +41,7 @@ public abstract class AbstractParser implements Parser {
             final char c = artifact.charAt(tokenEnd);
             switch (c){
                 case ' ': // in descriptions only
-                    if(tokenStarted && ! hasDescription) {
+                    if(tokenStarted && !hasDescription) {
                         tokens.add(artifact.substring(tokenStart, tokenEnd));
                         tokenStarted = false;
                         hasDescription = true;
@@ -68,7 +68,6 @@ public abstract class AbstractParser implements Parser {
                         tokenStart = tokenEnd;
                         tokenStarted = true;
                     }
-                    continue;
             }
         }
 

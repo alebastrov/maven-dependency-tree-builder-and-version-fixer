@@ -15,17 +15,15 @@
  */
 package oap.tools.maven.deptree.core;
 
+import org.apache.commons.lang.StringUtils;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
-
-import org.apache.commons.lang.StringUtils;
 
 /**
  * Parent class of line-based parsers, i.e., parsers that scan the input line by line.
@@ -72,7 +70,6 @@ public abstract class AbstractLineBasedParser extends AbstractParser {
                 lines.add(line.trim());
             }
         }
-        lines = null;
         Map<ProjectModule, List<String>> shortResult = new LinkedHashMap<>();
         result.forEach( ( k,v ) -> {
             if (k.getName().contains(":") || v.isEmpty()) return;

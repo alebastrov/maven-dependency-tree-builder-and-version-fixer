@@ -69,9 +69,7 @@ public class TextParser extends AbstractLineBasedParser {
         //children
         while (this.lineIndex < this.lines.size() && this.computeDepth(this.lines.get(this.lineIndex)) > depth) {
             final DependencyNode child = this.parseInternal(depth + 1);
-            if(node != null) {
-                node.addChildNode(child);
-            }
+            node.addChildNode(child);
         }
         return node;
 
@@ -130,8 +128,8 @@ public class TextParser extends AbstractLineBasedParser {
      */
     private boolean skippable = true;
 
-    Pattern subModulePattern = Pattern.compile(".*?-------------------------<(\\s[^ ]+:[^ ]+)\s>-------------------------$");
-    Pattern startPattern = Pattern.compile(".*?---\\smaven-dependency-plugin:\\d+\\.\\d+:tree\\s+(.*)");
+    Pattern subModulePattern = Pattern.compile(".*?-------------------------<(\\s[^ ]++:[^ ]++)\s>-------------------------$");
+    Pattern startPattern = Pattern.compile(".*?---\\smaven-dependency-plugin:\\d++\\.\\d++:tree\\s++(.*)");
     /**
      * each nodule is generated with lines like below
      * [INFO]

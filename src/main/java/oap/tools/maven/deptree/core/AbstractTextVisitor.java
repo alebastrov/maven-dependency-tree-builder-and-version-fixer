@@ -15,10 +15,10 @@
  */
 package oap.tools.maven.deptree.core;
 
+import org.apache.commons.io.output.StringBuilderWriter;
+
 import java.io.BufferedWriter;
 import java.io.IOException;
-
-import org.apache.commons.io.output.StringBuilderWriter;
 
 
 
@@ -32,9 +32,7 @@ import org.apache.commons.io.output.StringBuilderWriter;
  */
 public abstract class AbstractTextVisitor implements Visitor {
 
-
     private final StringBuilderWriter sbw;
-
     private final BufferedWriter bw;
 
     public AbstractTextVisitor() {
@@ -49,6 +47,7 @@ public abstract class AbstractTextVisitor implements Visitor {
                 visit(child);
             }
         } catch (IOException e) {
+            throw new RuntimeException(e);
         }
     }
 
